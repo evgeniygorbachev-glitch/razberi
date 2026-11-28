@@ -1,14 +1,24 @@
-const ready = new Promise((resolve, reject) => {
-  const r = indexedDB.open("razberi", 2);
-  r.onupgradeneeded = () => {
-    for (const name of ["parts", "donors"])
-      if (!r.result.objectStoreNames.contains(name))
-        r.result.createObjectStore(name, { keyPath: "id" });
-  };
-  r.onsuccess = () => resolve(r.result);
-  r.onerror = () => reject(r.error);
-});
+import {
+  cloud,
+  cloudAll,
+  cloudWrite,
+  cloudRemove,
+  cloudRestore,
+} from "./cloud.js";
+const ready =
+  !cloud &&
+  new Promise((resolve, reject) => {
+    const r = indexedDB.open("razberi", 2);
+    r.onupgradeneeded = () => {
+      for (const name of ["parts", "donors"])
+        if (!r.result.objectStoreNames.contains(name))
+          r.result.createObjectStore(name, { keyPath: "id" });
+    };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
 export async function all(store = "parts") {
+  if (cloud) return cloudAll(store);
   const db = await ready;
   return new Promise((resolve, reject) => {
     const r = db.transaction(store).objectStore(store).getAll();
@@ -17,6 +27,7 @@ export async function all(store = "parts") {
   });
 }
 export async function write(parts, replace = false, store = "parts") {
+  if (cloud) return cloudWrite(parts, store);
   const db = await ready;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, "readwrite"),
@@ -29,6 +40,7 @@ export async function write(parts, replace = false, store = "parts") {
   });
 }
 export async function remove(id) {
+  if (cloud) return cloudRemove(id);
   const db = await ready;
   return new Promise((resolve, reject) => {
     const tx = db.transaction("parts", "readwrite");
@@ -38,6 +50,7 @@ export async function remove(id) {
   });
 }
 export async function restoreCatalog(parts, donors) {
+  if (cloud) return cloudRestore(parts, donors);
   const db = await ready;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["parts", "donors"], "readwrite");

@@ -1,0 +1,172 @@
+import { createClient } from "@supabase/supabase-js";
+
+const {
+  VITE_SUPABASE_URL: url,
+  VITE_SUPABASE_PUBLISHABLE_KEY: key,
+  VITE_WAREHOUSE_MEDIA: media,
+} = import.meta.env;
+export const localMode =
+  new URLSearchParams(location.search).get("local") === "1";
+export const cloud = !localMode && url && key ? createClient(url, key) : null;
+export const useDisk = media === "yandex";
+export const hasIncompleteCloudConfig = Boolean(url) !== Boolean(key);
+export let profile;
+let revision;
+let records;
+const uploaded = new WeakMap();
+const objectIds = new Map();
+
+export function emailFor(login) {
+  return login.trim().toLowerCase() + "@razberi.example.com";
+}
+
+export async function rpc(name, params) {
+  const { data, error } = await cloud.rpc(name, params);
+  if (error) {
+    if (error.code === "42501") throw Error("Доступ к общему складу закрыт.");
+    throw Error(error.message);
+  }
+  return data;
+}
+
+export async function edge(
+  action,
+  { method = "POST", body, id, type = "application/json" } = {},
+) {
+  const {
+    data: { session },
+  } = await cloud.auth.getSession();
+  if (!session) throw Error("Войдите в склад заново.");
+  const endpoint = new URL(url + "/functions/v1/warehouse");
+  endpoint.searchParams.set("action", action);
+  if (id) endpoint.searchParams.set("key", id);
+  const result = await fetch(endpoint, {
+    method,
+    body,
+    headers: {
+      Authorization: "Bearer " + session.access_token,
+      apikey: key,
+      "Content-Type": type,
+    },
+  });
+  if (!result.ok) {
+    const failure = await result.json().catch(() => ({}));
+    throw Error(failure.error || "Облачная операция не завершилась.");
+  }
+  return result;
+}
+
+export async function enter() {
+  profile = await rpc("warehouse_profile");
+  if (!profile) throw Error("У этой учётной записи нет доступа к складу.");
+}
+
+async function getPhoto(photo) {
+  let blob = objectIds.get(photo.id);
+  if (!blob) {
+    if (photo.provider === "yandex") {
+      const response = await edge("photo", { method: "GET", id: photo.id });
+      blob = new Blob([await response.arrayBuffer()], { type: photo.type });
+    } else {
+      const { data, error } = await cloud.storage
+        .from("warehouse")
+        .download(photo.id);
+      if (error) throw Error(error.message);
+      blob = data;
+    }
+    objectIds.set(photo.id, blob);
+    uploaded.set(blob, photo);
+  }
+  return { name: photo.name, blob };
+}
+
+async function putPhoto(photo) {
+  const existing = uploaded.get(photo.blob);
+  if (existing) return existing;
+  const descriptor = {
+    id: crypto.randomUUID(),
+    name: photo.name,
+    type: photo.blob.type,
+    provider: useDisk ? "yandex" : "supabase",
+  };
+  if (useDisk) {
+    await edge("photo", {
+      id: descriptor.id,
+      body: photo.blob,
+      type: descriptor.type,
+    });
+  } else {
+    const { error } = await cloud.storage
+      .from("warehouse")
+      .upload(descriptor.id, photo.blob);
+    if (error) throw Error(error.message);
+  }
+  uploaded.set(photo.blob, descriptor);
+  objectIds.set(descriptor.id, photo.blob);
+  return descriptor;
+}
+
+export async function refreshCatalog() {
+  const state = await rpc("warehouse_read");
+  const parts = await Promise.all(
+    Object.values(state.parts).map(async (part) => ({
+      ...part,
+      photos: await Promise.all(part.photos.map(getPhoto)),
+    })),
+  );
+  records = { parts, donors: Object.values(state.donors) };
+  revision = state.revision;
+}
+
+export async function cloudAll(store) {
+  if (!records) await refreshCatalog();
+  return records[store];
+}
+
+async function serialize(items, store) {
+  const rows = await Promise.all(
+    items.map(async (item) => [
+      item.id,
+      store === "parts"
+        ? { ...item, photos: await Promise.all(item.photos.map(putPhoto)) }
+        : item,
+    ]),
+  );
+  return Object.fromEntries(rows);
+}
+
+async function apply(operation, target, payload, expected) {
+  revision = await rpc("warehouse_apply", {
+    operation,
+    target,
+    payload,
+    expected,
+  });
+}
+
+export async function cloudWrite(items, store) {
+  const expected = revision;
+  await apply("put", store, await serialize(items, store), expected);
+  const changes = new Map(records[store].map((item) => [item.id, item]));
+  for (const item of items) changes.set(item.id, item);
+  records[store] = [...changes.values()];
+}
+
+export async function cloudRemove(id) {
+  await apply("remove", "parts", id, revision);
+  records.parts = records.parts.filter((part) => part.id !== id);
+}
+
+export async function cloudRestore(parts, donors) {
+  const expected = revision;
+  await apply(
+    "restore",
+    "",
+    {
+      parts: await serialize(parts, "parts"),
+      donors: await serialize(donors, "donors"),
+    },
+    expected,
+  );
+  records = { parts, donors };
+}

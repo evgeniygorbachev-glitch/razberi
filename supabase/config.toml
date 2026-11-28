@@ -1,0 +1,8 @@
+project_id = "razberi"
+
+[auth]
+enable_signup = false
+minimum_password_length = 8
+
+[functions.warehouse]
+verify_jwt = false

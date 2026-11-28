@@ -1,4 +1,5 @@
-import "./style.css";
+import { cloud, profile, edge, useDisk, localMode } from "./cloud.js";
+import { openAdmin } from "./admin.js";
 import QRCode from "qrcode";
 import JSZip from "jszip";
 import { all, write, remove, restoreCatalog } from "./db.js";
@@ -59,8 +60,19 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(u), 30000);
 }
 $("#app").innerHTML =
-  `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">Ваш локальный склад</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>База хранится только в этом браузере.</b><br>Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера.</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools"><button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.3 · Фото и данные не отправляются на сервер. Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
+  `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">${cloud ? "Общий склад" : "Ваш локальный склад"}</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>${cloud ? "Общая база склада" : "База хранится только в этом браузере."}</b><br>${cloud ? "Сотрудники видят общие карточки, продажи и остатки. Нажмите «Обновить склад», чтобы загрузить последние правки." : "Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера."}</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools">${localMode ? '<a class="button" href="./">Перейти в общий склад</a>' : ""}${cloud ? `<button id="cloud-refresh">Обновить склад</button>${profile.role === "admin" ? `<button id="admin">Админ-панель</button>${useDisk ? '<button id="disk-backup">Копия на Яндекс Диск</button>' : ""}` : ""}<button id="cloud-logout">Выйти</button>` : ""}<button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.3 · ${cloud ? "Данные доступны участникам склада после входа." : "Фото и данные остаются в этом браузере."} Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
 document.body.append($("#print-area"));
+if (cloud) {
+  $("#cloud-refresh").onclick = () => location.reload();
+  $("#cloud-logout").onclick = () =>
+    guarded(async () => {
+      const { error } = await cloud.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      location.reload();
+    });
+  $("#admin")?.addEventListener("click", () => guarded(openAdmin));
+  if (profile.role !== "admin") $("#restore").hidden = true;
+}
 function render() {
   urls.forEach(URL.revokeObjectURL);
   urls = [];
@@ -329,45 +341,57 @@ $("#add").onclick = () => edit();
 ["search", "status", "price-check", "sort"].forEach((id) =>
   $("#" + id).addEventListener(id === "search" ? "input" : "change", render),
 );
-$("#backup").onclick = () =>
-  guarded(async () => {
-    const button = $("#backup");
-    button.disabled = true;
-    try {
-      const zip = new JSZip(),
-        records = [];
-      for (const p of parts) {
-        const photos = [];
-        for (let i = 0; i < p.photos.length; i++) {
-          const ph = p.photos[i],
-            path = `photos/${p.id}/${i}`;
-          zip.file(path, await ph.blob.arrayBuffer());
-          photos.push({ path, name: ph.name, type: ph.blob.type });
-        }
-        records.push({ ...p, photos });
+async function backupTo(destination, button) {
+  button.disabled = true;
+  try {
+    const zip = new JSZip(),
+      records = [];
+    for (const p of parts) {
+      const photos = [];
+      for (let i = 0; i < p.photos.length; i++) {
+        const ph = p.photos[i],
+          path = `photos/${p.id}/${i}`;
+        zip.file(path, await ph.blob.arrayBuffer());
+        photos.push({ path, name: ph.name, type: ph.blob.type });
       }
-      zip.file(
-        "catalog.json",
-        JSON.stringify(
-          { format: "razberi", version: 2, parts: records, donors },
-          null,
-          2,
-        ),
-      );
-      download(
-        await zip.generateAsync({ type: "blob" }),
-        `razberi-${new Date().toISOString().slice(0, 10)}.zip`,
-      );
-      localStorage.setItem(
-        "razberi-backup",
-        new Date().toLocaleString("ru-RU"),
-      );
-      render();
-      notify("Копия подготовлена. Сохраните скачанный ZIP на Диск.");
-    } finally {
-      button.disabled = false;
+      records.push({ ...p, photos });
     }
-  });
+    zip.file(
+      "catalog.json",
+      JSON.stringify(
+        { format: "razberi", version: 2, parts: records, donors },
+        null,
+        2,
+      ),
+    );
+    const archive = await zip.generateAsync({
+      type: "blob",
+      mimeType: "application/zip",
+    });
+    if (destination === "disk")
+      await edge("backup", {
+        id: crypto.randomUUID(),
+        body: archive,
+        type: archive.type,
+      });
+    else
+      download(archive, `razberi-${new Date().toISOString().slice(0, 10)}.zip`);
+    localStorage.setItem("razberi-backup", new Date().toLocaleString("ru-RU"));
+    render();
+    notify(
+      destination === "disk"
+        ? "Копия сохранена на Яндекс Диске."
+        : "Копия подготовлена. Сохраните скачанный ZIP на Диск.",
+    );
+  } finally {
+    button.disabled = false;
+  }
+}
+$("#backup").onclick = (event) =>
+  guarded(() => backupTo("download", event.currentTarget));
+$("#disk-backup")?.addEventListener("click", (event) =>
+  guarded(() => backupTo("disk", event.currentTarget)),
+);
 $("#restore").onclick = () => $("#restore-file").click();
 $("#restore-file").onchange = (e) =>
   guarded(async () => {
