@@ -1,7 +1,7 @@
 import "./style.css";
 import QRCode from "qrcode";
 import JSZip from "jszip";
-import { all, write, remove } from "./db.js";
+import { all, write, remove, restoreCatalog } from "./db.js";
 const $ = (s) => document.querySelector(s),
   esc = (s) =>
     String(s ?? "").replace(
@@ -21,6 +21,8 @@ const money = (n) =>
     currency: "RUB",
     maximumFractionDigits: 0,
   }).format(n || 0);
+let donors = [];
+let donorFilter = "";
 const statuses = ["В наличии", "В резерве", "Продана"];
 let parts = [],
   photoDraft = [],
@@ -57,18 +59,28 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(u), 30000);
 }
 $("#app").innerHTML =
-  `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">Ваш локальный склад</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>База хранится только в этом браузере.</b><br>Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера.</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools"><button id="restore">Восстановить из копии</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.1 · Фото и данные не отправляются на сервер. Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
+  `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">Ваш локальный склад</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>База хранится только в этом браузере.</b><br>Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера.</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools"><button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.3 · Фото и данные не отправляются на сервер. Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
+document.body.append($("#print-area"));
 function render() {
   urls.forEach(URL.revokeObjectURL);
   urls = [];
   const available = parts.filter((p) => p.status === "В наличии");
+  const spent = donors.reduce((sum, d) => sum + d.cost + d.expenses, 0);
+  const soldParts = parts.filter((p) => p.sale);
+  const revenue = soldParts.reduce((sum, p) => sum + p.sale.price, 0);
+  const unknownSales = parts.filter(
+    (p) => p.status === "Продана" && !p.sale,
+  ).length;
   $("#stats").innerHTML =
-    `<div class="stat"><strong>${parts.length}</strong><span>Всего деталей</span></div><div class="stat"><strong>${available.length}</strong><span>В наличии</span></div><div class="stat"><strong>${money(available.reduce((s, p) => s + p.price, 0))}</strong><span>Стоимость в наличии</span></div>`;
+    `<div class="stat"><strong>${money(spent)}</strong><span>Потрачено на доноров и расходы</span></div><div class="stat"><strong>${money(revenue)}</strong><span>Выручка от продаж</span></div><div class="stat"><strong>${soldParts.length}${unknownSales ? " + " + unknownSales + " без суммы" : ""}</strong><span>Продано деталей</span></div><div class="stat"><strong>${money(revenue - spent)}</strong><span>Выручка минус затраты</span></div><div class="stat"><strong>${parts.length}</strong><span>Всего деталей</span></div><div class="stat"><strong>${available.length}</strong><span>В наличии</span></div><div class="stat"><strong>${money(available.reduce((s, p) => s + p.price, 0))}</strong><span>Стоимость в наличии</span></div>`;
   const q = $("#search").value.toLocaleLowerCase().trim(),
     st = $("#status").value;
   let list = parts.filter(
     (p) =>
       (!st || p.status === st) &&
+      (!donorFilter || p.donorId === donorFilter) &&
+      (!$("#price-check").value ||
+        Boolean(p.priceCheckedAt) === ($("#price-check").value === "yes")) &&
       (!q ||
         [p.name, p.id, p.oem, p.cross, p.fitment, p.donor, p.location]
           .join(" ")
@@ -82,12 +94,13 @@ function render() {
         ? (a, b) => a.price - b.price
         : (a, b) => b.createdAt - a.createdAt,
   );
-  $("#count").textContent = `Показано ${list.length} из ${parts.length}`;
+  $("#count").textContent =
+    `Показано ${list.length} из ${parts.length}${donorFilter ? " · Донор: " + (donors.find((d) => d.id === donorFilter)?.name || "") : ""}`;
   $("#grid").innerHTML = list.length
     ? list
         .map(
           (p) =>
-            `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b>▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="hint">${esc(p.location || "Нет места")}</span></div></div></button>`,
+            `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b>▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="hint">${esc(p.location || "Нет места")}</span></div><p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p></div></button>`,
         )
         .join("")
     : `<div class="empty"><h2>${parts.length ? "Ничего не найдено" : "Начните с первой детали"}</h2><p>${parts.length ? "Попробуйте другой номер или измените фильтр." : "Добавьте фотографию, номер и место хранения. Всё нужное для продажи будет в одной карточке."}</p>${!parts.length ? '<button class="primary" id="first">＋ Добавить запчасть</button>' : ""}</div>`;
@@ -106,7 +119,7 @@ function edit(p) {
   photoDraft = p ? [...p.photos] : [];
   $("#detail").close();
   $("#editor").innerHTML =
-    `<form id="part-form"><div class="dialog-head"><h2>${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price ?? 0, "number")}${field("Автомобиль-донор", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button><button class="primary" type="submit">Сохранить деталь</button></div></form>`;
+    `<form id="part-form"><div class="dialog-head"><h2>${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price ?? 0, "number")}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button><button class="primary" type="submit">Сохранить деталь</button></div></form>`;
   $("#editor")
     .querySelectorAll("[data-close]")
     .forEach((b) => (b.onclick = () => $("#editor").close()));
@@ -163,15 +176,26 @@ function edit(p) {
       d.price = Number(d.price);
       if (!Number.isFinite(d.price) || d.price < 0)
         throw Error("Некорректная цена");
+      if (d.status === "Продана" && !p?.sale && p?.status !== "Продана")
+        throw Error(
+          "Для продажи используйте кнопку «Продать деталь» в карточке",
+        );
+      if (p?.sale && d.status !== "Продана")
+        throw Error("Сначала отмените продажу в карточке");
+      const donor = donors.find((x) => x.id === d.donorId);
+      if (donor) d.donor = donor.name;
       button.disabled = true;
       try {
         await write([
           {
             ...d,
+            sale: p?.sale || null,
             id: p?.id || "P-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
             createdAt: p?.createdAt || Date.now(),
             updatedAt: Date.now(),
             photos: photoDraft,
+            priceCheckedAt:
+              p?.price === d.price ? p.priceCheckedAt || null : null,
           },
         ]);
         parts = await all();
@@ -218,6 +242,16 @@ function show(id) {
   active = p;
   const entries = [
     ["Статус", p.status],
+    [
+      "Продажа",
+      p.sale ? `${money(p.sale.price)} · ${p.sale.channel}` : "Не записана",
+    ],
+    [
+      "Проверка цены",
+      p.priceCheckedAt
+        ? new Date(p.priceCheckedAt).toLocaleString("ru-RU")
+        : "Не проверена",
+    ],
     ["OEM", p.oem],
     ["Донор", p.donor],
     ["Место", p.location],
@@ -227,9 +261,46 @@ function show(id) {
     ["Источник", p.source],
   ];
   $("#detail").innerHTML =
-    `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2>${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<button id="label">Печать QR-этикетки</button><p class="hint">QR содержит складской номер. Используйте сканер, чтобы ввести его в поиск.</p></div><div><strong class="price">${money(p.price)}</strong><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button><button class="primary" id="edit">Редактировать</button></div>`;
+    `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2>${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<button id="label">Печать QR-этикетки</button><p class="hint">QR содержит складской номер. Используйте сканер, чтобы ввести его в поиск.</p></div><div><strong class="price">${money(p.price)}</strong><p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : '<button class="primary" id="sell">Продать деталь</button>'}<button id="edit">Редактировать</button></div>`;
+  $("#check-price").onclick = () =>
+    guarded(async () => {
+      $("#check-price").disabled = true;
+      try {
+        await write([
+          {
+            ...p,
+            priceCheckedAt: p.priceCheckedAt ? null : Date.now(),
+            updatedAt: Date.now(),
+          },
+        ]);
+        parts = await all();
+        $("#detail").close();
+        render();
+        show(p.id);
+      } finally {
+        $("#check-price").disabled = false;
+      }
+    });
   $("#close-detail").onclick = () => $("#detail").close();
   $("#edit").onclick = () => edit(p);
+  $("#sell")?.addEventListener("click", () => sell(p));
+  $("#undo-sale")?.addEventListener("click", () =>
+    guarded(async () => {
+      if (
+        !confirm(
+          "Отменить продажу и вернуть деталь в наличие? Выручка донора будет пересчитана.",
+        )
+      )
+        return;
+      await write([
+        { ...p, sale: null, status: "В наличии", updatedAt: Date.now() },
+      ]);
+      parts = await all();
+      $("#detail").close();
+      render();
+      show(p.id);
+    }),
+  );
   $("#delete").onclick = () =>
     guarded(async () => {
       if (!confirm(`Удалить «${p.name}» вместе с фотографиями?`)) return;
@@ -251,19 +322,11 @@ function show(id) {
         (b.onclick = () =>
           ($("#hero-photo").src = url(p.photos[+b.dataset.photo].blob))),
     );
-  $("#label").onclick = () =>
-    guarded(async () => {
-      const data = await QRCode.toDataURL(p.id, { width: 240, margin: 2 });
-      $("#print-area").innerHTML =
-        `<img src="${data}" alt="QR"><h2>${esc(p.name)}</h2><p>${esc(p.id)}</p><p>OEM: ${esc(p.oem || "—")}</p><p>Место: ${esc(p.location || "—")}</p>`;
-      await $("#print-area img").decode();
-      $("#detail").close();
-      window.print();
-    });
+  $("#label").onclick = () => openLabel(p);
   $("#detail").showModal();
 }
 $("#add").onclick = () => edit();
-["search", "status", "sort"].forEach((id) =>
+["search", "status", "price-check", "sort"].forEach((id) =>
   $("#" + id).addEventListener(id === "search" ? "input" : "change", render),
 );
 $("#backup").onclick = () =>
@@ -286,7 +349,7 @@ $("#backup").onclick = () =>
       zip.file(
         "catalog.json",
         JSON.stringify(
-          { format: "razberi", version: 1, parts: records },
+          { format: "razberi", version: 2, parts: records, donors },
           null,
           2,
         ),
@@ -316,10 +379,29 @@ $("#restore-file").onchange = (e) =>
     const data = JSON.parse(await zip.file("catalog.json").async("string"));
     if (
       data.format !== "razberi" ||
-      data.version !== 1 ||
+      ![1, 2].includes(data.version) ||
       !Array.isArray(data.parts)
     )
       throw Error("Неподдерживаемый формат копии");
+    const donorRecords = data.version === 2 ? data.donors : [];
+    if (!Array.isArray(donorRecords))
+      throw Error("Повреждённый список доноров");
+    const donorIds = new Set();
+    for (const d of donorRecords) {
+      if (
+        typeof d.id !== "string" ||
+        !/^D-[A-Z0-9-]+$/.test(d.id) ||
+        donorIds.has(d.id) ||
+        typeof d.name !== "string" ||
+        !d.name.trim() ||
+        !Number.isFinite(d.cost) ||
+        d.cost < 0 ||
+        !Number.isFinite(d.expenses) ||
+        d.expenses < 0
+      )
+        throw Error("Повреждённые данные донора");
+      donorIds.add(d.id);
+    }
     const records = [],
       ids = new Set();
     for (const p of data.parts) {
@@ -336,11 +418,31 @@ $("#restore-file").onchange = (e) =>
         !Array.isArray(p.photos)
       )
         throw Error("Повреждённая карточка в архиве");
+      if (p.donorId && !donorIds.has(p.donorId))
+        throw Error("Не найден донор детали");
+      if (
+        p.sale &&
+        (p.status !== "Продана" ||
+          !Number.isFinite(p.sale.price) ||
+          p.sale.price < 0 ||
+          typeof p.sale.channel !== "string" ||
+          !p.sale.channel.trim() ||
+          !Number.isFinite(p.sale.at))
+      )
+        throw Error("Повреждённые данные продажи");
       ids.add(p.id);
       const clean = {
         id: p.id,
         name: p.name,
         price: p.price,
+        donorId: p.donorId || "",
+        sale: p.sale
+          ? { price: p.sale.price, channel: p.sale.channel, at: p.sale.at }
+          : null,
+        priceCheckedAt:
+          Number.isFinite(p.priceCheckedAt) && p.priceCheckedAt > 0
+            ? p.priceCheckedAt
+            : null,
         status: p.status,
         createdAt: p.createdAt,
         updatedAt: Date.now(),
@@ -383,7 +485,8 @@ $("#restore-file").onchange = (e) =>
       )
     )
       return;
-    await write(records, true);
+    await restoreCatalog(records, donorRecords);
+    donors = await all("donors");
     parts = await all();
     render();
     notify("База и фотографии восстановлены");
@@ -393,6 +496,9 @@ $("#csv").onclick = () => {
       "id",
       "name",
       "price",
+      "priceCheckedAt",
+      "salePrice",
+      "saleChannel",
       "status",
       "oem",
       "cross",
@@ -406,6 +512,9 @@ $("#csv").onclick = () => {
       "Артикул",
       "Название",
       "Цена",
+      "Дата проверки цены",
+      "Фактическая цена продажи",
+      "Канал продажи",
       "Статус",
       "OEM",
       "Кросс-номера",
@@ -425,7 +534,22 @@ $("#csv").onclick = () => {
     new Blob(
       [
         "\uFEFF" +
-          [headers, ...parts.map((p) => keys.map((k) => p[k]))]
+          [
+            headers,
+            ...parts.map((p) =>
+              keys.map((k) =>
+                k === "priceCheckedAt"
+                  ? p[k]
+                    ? new Date(p[k]).toLocaleString("ru-RU")
+                    : "Не проверена"
+                  : k === "salePrice"
+                    ? p.sale?.price
+                    : k === "saleChannel"
+                      ? p.sale?.channel
+                      : p[k],
+              ),
+            ),
+          ]
             .map((row) => row.map(cell).join(";"))
             .join("\r\n"),
       ],
@@ -436,5 +560,199 @@ $("#csv").onclick = () => {
 };
 guarded(async () => {
   parts = await all();
+  donors = await all("donors");
   render();
 });
+
+const labelDialog = document.createElement("dialog");
+labelDialog.id = "label-dialog";
+document.body.append(labelDialog);
+function openLabel(p) {
+  $("#detail").close();
+  labelDialog.innerHTML = `<div class="dialog-head"><h2>Печать этикеток</h2><button id="close-label" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid"><label>Формат<select id="label-size"><option value="58">Термоэтикетка 58 × 40 мм</option><option value="100">Термоэтикетка 100 × 60 мм</option><option value="a4">Лист A4, этикетки 90 × 50 мм</option></select></label><label>Количество копий<input id="label-copies" type="number" min="1" max="100" value="1"></label></div><p class="hint">В окне печати выберите тот же размер бумаги, масштаб 100% и отключите колонтитулы. QR содержит складской номер детали.</p><div id="label-preview"></div></div><div class="dialog-actions"><button class="primary" id="print-label">Печатать</button></div>`;
+  $("#close-label").onclick = () => labelDialog.close();
+  const make = async () => {
+    const qr = await QRCode.toDataURL(p.id, {
+      width: 300,
+      margin: 2,
+      errorCorrectionLevel: "M",
+    });
+    return `<section class="stock-label"><img src="${qr}" alt="QR-код ${esc(p.id)}"><div><h2>${esc(p.name)}</h2><b>${esc(p.id)}</b><p>OEM: ${esc(p.oem || "—")}</p><p>Полка: ${esc(p.location || "—")}</p></div></section>`;
+  };
+  guarded(async () => {
+    $("#label-preview").innerHTML = await make();
+  });
+  $("#print-label").onclick = () =>
+    guarded(async () => {
+      const count = Number($("#label-copies").value),
+        size = $("#label-size").value;
+      if (!Number.isInteger(count) || count < 1 || count > 100)
+        throw Error("Укажите от 1 до 100 копий");
+      const html = await make(),
+        area = $("#print-area");
+      area.innerHTML = html.repeat(count);
+      area.className = size === "a4" ? "sheet" : "thermal";
+      let style = $("#label-print-style");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "label-print-style";
+        document.head.append(style);
+      }
+      const w = size === "58" ? 58 : size === "100" ? 100 : 90,
+        h = size === "58" ? 40 : size === "100" ? 60 : 50;
+      style.textContent = `@media print { @page { size: ${size === "a4" ? "A4" : w + "mm " + h + "mm"}; margin: ${size === "a4" ? "10mm" : "0"}; } #print-area {padding:0!important} #print-area.sheet {display:grid!important;grid-template-columns:90mm 90mm;gap:0 5mm} #print-area .stock-label {width:${w}mm;height:${h}mm;padding:3mm;break-inside:avoid;overflow:hidden} #print-area.thermal .stock-label {break-after:page} #print-area.thermal .stock-label:last-child {break-after:auto} #print-area .stock-label img {width:${size === "58" ? 20 : 28}mm;height:${size === "58" ? 20 : 28}mm} #print-area .stock-label h2 {font-size:${size === "58" ? 9 : 12}pt} #print-area .stock-label {font-size:${size === "58" ? 7 : 9}pt} }`;
+      await Promise.all(
+        [...area.querySelectorAll("img")].map((i) => i.decode()),
+      );
+      labelDialog.close();
+      window.print();
+    });
+  labelDialog.showModal();
+}
+$("#all-parts").onclick = () => {
+  donorFilter = "";
+  $("#search").value = "";
+  $("#status").value = "";
+  $("#price-check").value = "";
+  render();
+};
+const businessDialog = document.createElement("dialog");
+businessDialog.id = "business-dialog";
+document.body.append(businessDialog);
+function sell(p) {
+  $("#detail").close();
+  businessDialog.innerHTML = `<form id="sale-form"><div class="dialog-head"><h2>Продажа детали</h2><button type="button" id="close-business" aria-label="Закрыть">✕</button></div><div class="dialog-body"><p>${esc(p.name)} · ${esc(p.id)}</p><div class="form-grid">${field("Фактическая цена продажи, ₽", "salePrice", p.price, "number")}<label>Канал продажи<select name="channel"><option>Авито</option><option>Дром</option><option>На складе</option><option>Телефон</option><option>Сайт</option><option>Другой</option></select></label></div><p class="hint">Эта сумма войдёт в выручку донора. Деталь получит статус «Продана».</p></div><div class="dialog-actions"><button class="primary" type="submit">Подтвердить продажу</button></div></form>`;
+  $("#close-business").onclick = () => businessDialog.close();
+  $("#sale-form").onsubmit = (e) => {
+    e.preventDefault();
+    guarded(async () => {
+      const form = new FormData(e.target),
+        price = Number(form.get("salePrice")),
+        channel = form.get("channel");
+      if (!form.get("salePrice") || !Number.isFinite(price) || price < 0)
+        throw Error("Укажите неотрицательную цену продажи");
+      e.submitter.disabled = true;
+      try {
+        await write([
+          {
+            ...p,
+            status: "Продана",
+            sale: { price, channel, at: Date.now() },
+            updatedAt: Date.now(),
+          },
+        ]);
+        parts = await all();
+        businessDialog.close();
+        render();
+        show(p.id);
+        notify("Продажа записана");
+      } finally {
+        e.submitter.disabled = false;
+      }
+    });
+  };
+  businessDialog.showModal();
+}
+$("#donors").onclick = showDonors;
+function showDonors() {
+  businessDialog.innerHTML = `<div class="dialog-head"><h2>Доноры и окупаемость</h2><button id="close-business" aria-label="Закрыть">✕</button></div><div class="dialog-body"><p class="hint">Создайте отдельного донора для каждой машины, затем выберите его при редактировании запчастей. В название добавьте внутренний номер, чтобы различать одинаковые машины.</p><form id="donor-form"><div class="form-grid">${field("Название донора *", "name")}${field("Стоимость покупки, ₽", "cost", 0, "number")}${field("Дополнительные затраты, ₽", "expenses", 0, "number")}</div><p><button class="primary" type="submit">Добавить донора</button></p></form><div id="donor-reports">${
+    donors
+      .map((d) => {
+        const linked = parts.filter((p) => p.donorId === d.id),
+          sold = linked.filter((p) => p.sale),
+          unknown = linked.filter(
+            (p) => p.status === "Продана" && !p.sale,
+          ).length,
+          revenue = sold.reduce((sum, p) => sum + p.sale.price, 0),
+          cost = d.cost + d.expenses,
+          result = revenue - cost,
+          remaining = linked
+            .filter((p) => p.status !== "Продана")
+            .reduce((sum, p) => sum + p.price, 0);
+        return `<section class="donor-report"><h3>${esc(d.name)}</h3><dl><dt>Покупка</dt><dd>${money(d.cost)}</dd><dt>Дополнительные затраты</dt><dd>${money(d.expenses)}</dd><dt>Всего вложено</dt><dd>${money(cost)}</dd><dt>Продано деталей</dt><dd>${sold.length} из ${linked.length}${unknown ? " (ещё " + unknown + " без суммы продажи)" : ""}</dd><dt>Выручка</dt><dd>${money(revenue)}</dd><dt>Выручка минус затраты</dt><dd>${money(result)}</dd><dt>До окупаемости</dt><dd>${money(Math.max(0, cost - revenue))}</dd><dt>Доходность к затратам</dt><dd>${cost ? ((result / cost) * 100).toFixed(1) + "%" : "Не рассчитана: затраты равны нулю"}</dd><dt>Остаток по ценам карточек</dt><dd>${money(remaining)}</dd></dl><p class="hint">Доходность = (выручка − все введённые затраты) / затраты × 100%. Это результат на текущий момент, без оценки непроданных деталей. Комиссии и прочие расходы включите в дополнительные затраты.</p><button data-donor-edit="${esc(d.id)}">Изменить затраты</button><button data-donor-parts="${esc(d.id)}">Запчасти донора</button></section>`;
+      })
+      .join("") || '<p class="muted">Доноры пока не добавлены.</p>'
+  }</div></div>`;
+  $("#close-business").onclick = () => businessDialog.close();
+  $("#donor-form").onsubmit = (e) => {
+    e.preventDefault();
+    guarded(async () => {
+      const f = new FormData(e.target),
+        name = String(f.get("name")).trim(),
+        cost = Number(f.get("cost")),
+        expenses = Number(f.get("expenses"));
+      if (!name || ![cost, expenses].every((n) => Number.isFinite(n) && n >= 0))
+        throw Error("Заполните название и неотрицательные затраты");
+      if (
+        donors.some(
+          (d) => d.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+        )
+      )
+        throw Error(
+          "Донор с таким названием уже существует. Укажите уникальный номер машины.",
+        );
+      e.submitter.disabled = true;
+      try {
+        await write(
+          [
+            {
+              id: "D-" + crypto.randomUUID().toUpperCase(),
+              name,
+              cost,
+              expenses,
+            },
+          ],
+          false,
+          "donors",
+        );
+        donors = await all("donors");
+        render();
+        showDonors();
+      } finally {
+        e.submitter.disabled = false;
+      }
+    });
+  };
+  businessDialog.querySelectorAll("[data-donor-parts]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        donorFilter = b.dataset.donorParts;
+        $("#search").value = "";
+        $("#status").value = "";
+        $("#price-check").value = "";
+        businessDialog.close();
+        render();
+      }),
+  );
+  businessDialog
+    .querySelectorAll("[data-donor-edit]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          editDonor(donors.find((d) => d.id === b.dataset.donorEdit))),
+    );
+  if (!businessDialog.open) businessDialog.showModal();
+}
+function editDonor(d) {
+  businessDialog.innerHTML = `<form id="cost-form"><div class="dialog-head"><h2>${esc(d.name)}</h2></div><div class="dialog-body"><div class="form-grid">${field("Стоимость покупки, ₽", "cost", d.cost, "number")}${field("Дополнительные затраты, ₽", "expenses", d.expenses, "number")}</div></div><div class="dialog-actions"><button type="button" id="back-donors">Назад</button><button class="primary" type="submit">Сохранить затраты</button></div></form>`;
+  $("#back-donors").onclick = showDonors;
+  $("#cost-form").onsubmit = (e) => {
+    e.preventDefault();
+    guarded(async () => {
+      const f = new FormData(e.target),
+        cost = Number(f.get("cost")),
+        expenses = Number(f.get("expenses"));
+      if (![cost, expenses].every((n) => Number.isFinite(n) && n >= 0))
+        throw Error("Некорректные затраты");
+      e.submitter.disabled = true;
+      try {
+        await write([{ ...d, cost, expenses }], false, "donors");
+        donors = await all("donors");
+        render();
+        showDonors();
+      } finally {
+        e.submitter.disabled = false;
+      }
+    });
+  };
+}
