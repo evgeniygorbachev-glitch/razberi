@@ -79,7 +79,16 @@ export function mountWarehouse() {
           <button type="button" id="donors">Доноры и окупаемость</button>
         </div>
       </div>
-      <section class="warehouse-overview" aria-label="Сводка по складу"><div class="stats" id="stats"></div></section>
+      <section class="warehouse-overview" aria-label="Сводка по складу">
+        <section class="overview-stock" aria-labelledby="overview-stock-title">
+          <h2 id="overview-stock-title">Остатки</h2>
+          <div class="stock-metrics" id="stock-metrics"></div>
+        </section>
+        <section class="overview-sales" aria-labelledby="overview-sales-title">
+          <div class="overview-sales-main"><h2 id="overview-sales-title">Продажи и затраты</h2><div id="sales-result"></div></div>
+          <div class="sales-metrics" id="sales-metrics"></div>
+        </section>
+      </section>
       <section class="warehouse-catalog" aria-labelledby="catalog-title">
         <div class="catalog-head">
           <h2 id="catalog-title">Каталог</h2>
@@ -91,7 +100,7 @@ export function mountWarehouse() {
         <div class="catalog-filters">
           <div class="catalog-search-row">
             <label class="catalog-search">Поиск запчастей
-              <input type="search" class="search" id="search" placeholder="Название, OEM, кросс-номер или полка">
+              <input type="search" class="search" id="search" placeholder="Название, OEM, кросс или полка">
             </label>
             <button type="button" id="scan-qr">Найти по QR</button>
           </div>
@@ -156,29 +165,33 @@ export function mountWarehouse() {
     const unknownSales = parts.filter(
       (p) => p.status === "Продана" && !p.sale,
     ).length;
-    const metrics = [
-      ["Всего деталей", parts.length],
-      ["В наличии", available.length],
-      [
+    const metric = (label, value, note) => `
+      <div class="stat"><span>${label}</span><strong>${value}</strong>${note ? `<small>${note}</small>` : ""}</div>
+    `;
+    $("#stock-metrics").innerHTML = [
+      metric(
+        "В наличии",
+        available.length,
+        `Всего в каталоге: ${parts.length}`,
+      ),
+      metric(
         "Стоимость в наличии",
         money(available.reduce((sum, p) => sum + p.price, 0)),
-      ],
-      [
+      ),
+    ].join("");
+    $("#sales-result").innerHTML = metric(
+      "Выручка минус затраты",
+      money(revenue - spent),
+    );
+    $("#sales-metrics").innerHTML = [
+      metric("Выручка", money(revenue)),
+      metric("Вложено в доноров", money(spent)),
+      metric(
         "Продано деталей",
         soldParts.length,
         unknownSales ? `Ещё ${unknownSales} без суммы` : "",
-      ],
-      ["Выручка от продаж", money(revenue)],
-      ["Вложено в доноров", money(spent)],
-      ["Результат", money(revenue - spent), "Выручка минус затраты"],
-    ];
-    $("#stats").innerHTML = metrics
-      .map(
-        ([label, value, note]) => `
-      <div class="stat"><span>${label}</span><strong>${value}</strong>${note ? `<small>${note}</small>` : ""}</div>
-    `,
-      )
-      .join("");
+      ),
+    ].join("");
     const q = $("#search").value.toLocaleLowerCase().trim(),
       st = $("#status").value;
     let list = parts.filter(
@@ -206,7 +219,7 @@ export function mountWarehouse() {
       ? list
           .map(
             (p) =>
-              `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b>▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="hint">${esc(p.location || "Нет места")}</span></div><p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p></div></button>`,
+              `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover${p.photos.length ? "" : " cover-placeholder"}">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b aria-hidden="true">▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="card-location">${p.location ? `Место: ${esc(p.location)}` : "Место не указано"}</span></div><p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p></div></button>`,
           )
           .join("")
       : `<div class="empty"><h2>${parts.length ? "Ничего не найдено" : "Начните с первой детали"}</h2><p>${parts.length ? "Попробуйте другой номер или сбросьте фильтры." : "Добавьте фотографию, номер и место хранения. Всё нужное для продажи будет в одной карточке."}</p>${!parts.length ? '<button id="first">Добавить запчасть</button>' : '<button type="button" id="reset-empty">Сбросить фильтры</button>'}</div>`;

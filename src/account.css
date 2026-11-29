@@ -5,7 +5,7 @@
 }
 
 #account-trigger.account-trigger-active {
-  color: #1d43bc;
+  color: #2455a4;
   background: #edf2ff;
   border-color: #cdd9fa;
 }
@@ -16,8 +16,8 @@
 }
 
 .account {
-  --account-navy: #172944;
-  --account-line: #e2e8f2;
+  --account-navy: var(--navy);
+  --account-line: #dfe5e6;
   max-width: 1450px;
   min-height: 610px;
   display: grid;
@@ -28,7 +28,10 @@
 
 .account-sidebar {
   color: #f2f6ff;
-  background: var(--account-navy);
+  background: linear-gradient(155deg, #253e55, var(--account-navy) 58%);
+  box-shadow:
+    var(--lift-strong),
+    inset 0 1px 0 #ffffff20;
   border-radius: 18px;
   padding: 24px 14px 15px;
   display: flex;
@@ -65,7 +68,7 @@
 .account-sidebar nav a:hover,
 .account-sidebar button:hover,
 .account-sidebar [aria-current="page"] {
-  background: #324968;
+  background: #34536c;
   color: #fff;
 }
 
@@ -110,8 +113,8 @@
   width: 39px;
   height: 39px;
   border-radius: 11px;
-  background: #e8eeff;
-  color: #2449b4;
+  background: #e7eef5;
+  color: #2455a4;
   font-size: 0.85rem;
   font-weight: 750;
 }
@@ -159,12 +162,14 @@
   background: #fff;
   border: 1px solid var(--account-line);
   border-radius: 14px;
+  box-shadow: var(--lift);
 }
 
 .account-profile-card {
   display: flex;
   align-items: center;
   gap: 16px;
+  background: linear-gradient(140deg, #edf3f5, #fff 64%);
   padding: clamp(16px, 3vw, 28px);
   margin-bottom: 16px;
 }
@@ -195,7 +200,7 @@
 
 .account-permissions svg {
   flex: none;
-  color: #2449b4;
+  color: #2455a4;
 }
 
 .account-permissions h2 {
@@ -208,7 +213,7 @@
 }
 
 .account-permissions a {
-  color: #1d43bc;
+  color: #2455a4;
   font-weight: 650;
 }
 
@@ -236,6 +241,7 @@
 
 .account-stats > div {
   padding: 15px 19px;
+  background: linear-gradient(155deg, #ffffff, #f4f6f6);
 }
 
 .account-stats span {
