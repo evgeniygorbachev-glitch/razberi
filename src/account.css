@@ -16,7 +16,7 @@
 }
 
 .account {
-  --account-navy: #182a45;
+  --account-navy: #172944;
   --account-line: #e2e8f2;
   max-width: 1450px;
   min-height: 610px;
@@ -52,7 +52,7 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  min-height: 43px;
+  min-height: 44px;
   border-radius: 9px;
   padding: 8px 11px;
   color: #e7efff;
@@ -65,7 +65,7 @@
 .account-sidebar nav a:hover,
 .account-sidebar button:hover,
 .account-sidebar [aria-current="page"] {
-  background: #2b4265;
+  background: #324968;
   color: #fff;
 }
 

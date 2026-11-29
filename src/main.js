@@ -61,9 +61,75 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(u), 30000);
 }
 export function mountWarehouse() {
-  $("#app").innerHTML =
-    `<header><div class="brand"><span class="logo">Р</span>разбери</div><div class="warehouse-header-actions"><span class="local">${cloud ? "Общий склад" : "Ваш локальный склад"}</span>${cloud ? '<button type="button" id="account-trigger" aria-controls="account">Личный кабинет</button>' : ""}</div></header><main id="warehouse-main"><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>${cloud ? "Общая база склада" : "База хранится только в этом браузере."}</b><br>${cloud ? "Сотрудники видят общие карточки, продажи и остатки. Нажмите «Обновить склад», чтобы загрузить последние правки." : "Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера."}</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><button id="scan-qr">Найти по QR</button><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools">${localMode ? '<a class="button" href="./">Перейти в общий склад</a>' : ""}${cloud ? `<button id="cloud-refresh">Обновить склад</button>${profile.role === "admin" ? `${useDisk ? '<button id="disk-backup">Копия на Яндекс Диск</button>' : ""}` : ""}` : ""}<button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="import-csv">Импорт Excel / CSV</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.5 · ${cloud ? "Данные доступны участникам склада после входа." : "Фото и данные остаются в этом браузере."} Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
+  $("#app").innerHTML = `
+    <a class="skip-link" href="#warehouse-main">К основному содержанию</a>
+    <header class="workspace-header">
+      <div class="brand"><span class="logo" aria-hidden="true">Р</span>Разбери</div>
+      <div class="warehouse-header-actions">
+        <span class="local">${cloud ? "Общий склад" : "Локальный склад"}</span>
+        ${cloud ? '<button type="button" id="account-trigger" aria-controls="account">Личный кабинет</button>' : ""}
+        ${localMode ? '<a class="button" href="./">Общий склад</a>' : ""}
+      </div>
+    </header>
+    <main id="warehouse-main" tabindex="-1">
+      <div class="heading warehouse-heading">
+        <div><h1>Запчасти на складе</h1><p class="muted">Каталог, остатки и продажи.</p></div>
+        <div class="warehouse-actions">
+          <button type="button" class="primary" id="add"><span aria-hidden="true">＋</span> Добавить запчасть</button>
+          <button type="button" id="donors">Доноры и окупаемость</button>
+        </div>
+      </div>
+      <section class="warehouse-overview" aria-label="Сводка по складу"><div class="stats" id="stats"></div></section>
+      <section class="warehouse-catalog" aria-labelledby="catalog-title">
+        <div class="catalog-head">
+          <h2 id="catalog-title">Каталог</h2>
+          <div class="tools">
+            ${cloud ? '<button type="button" id="cloud-refresh">Обновить склад</button>' : ""}
+            <button type="button" id="import-csv">Импорт Excel / CSV</button>
+          </div>
+        </div>
+        <div class="catalog-filters">
+          <div class="catalog-search-row">
+            <label class="catalog-search">Поиск запчастей
+              <input type="search" class="search" id="search" placeholder="Название, OEM, кросс-номер или полка">
+            </label>
+            <button type="button" id="scan-qr">Найти по QR</button>
+          </div>
+          <div class="catalog-filter-row">
+            <label>Статус<select id="status"><option value="">Все статусы</option>${statuses.map((status) => `<option>${status}</option>`).join("")}</select></label>
+            <label>Проверка цены<select id="price-check"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select></label>
+            <label>Сортировка<select id="sort"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></label>
+          </div>
+        </div>
+        <div class="catalog-results"><p id="count" role="status" class="muted"></p><button type="button" class="quiet" id="all-parts">Все запчасти</button></div>
+        <div id="grid" class="grid"></div>
+      </section>
+      <section class="warehouse-data" aria-labelledby="warehouse-data-title">
+        <div><h2 id="warehouse-data-title">Данные и резервные копии</h2>
+          <p>${cloud ? "ZIP-копия включает карточки, фото, доноров и продажи." : "Данные хранятся в этом браузере. Сохраняйте ZIP-копию отдельно."}</p>
+          <p class="hint backup-date" id="backup-date"></p>
+        </div>
+        <div class="tools">
+          <button type="button" id="backup">Скачать резервную копию</button>
+          <button type="button" id="restore">Восстановить из копии</button>
+          <button type="button" id="csv">Экспорт таблицы</button>
+          ${cloud && profile.role === "admin" && useDisk ? '<button type="button" id="disk-backup">Копия на Яндекс Диск</button>' : ""}
+        </div>
+      </section>
+    </main>
+    <dialog id="editor" aria-labelledby="editor-title"></dialog>
+    <dialog id="detail" aria-labelledby="part-title"></dialog>
+    <input type="file" id="restore-file" accept=".zip" hidden>
+    <div id="print-area"></div>
+  `;
   document.body.append($("#print-area"));
+  $(".skip-link").onclick = (event) => {
+    event.preventDefault();
+    const visibleTitle = [$("#account-title"), $("#account-users-title")].find(
+      (title) => title && !title.closest("[hidden]"),
+    );
+    (visibleTitle || $("#warehouse-main")).focus();
+  };
   if (cloud) {
     $("#cloud-refresh").onclick = () => location.reload();
     mountAccount({
@@ -90,8 +156,29 @@ export function mountWarehouse() {
     const unknownSales = parts.filter(
       (p) => p.status === "Продана" && !p.sale,
     ).length;
-    $("#stats").innerHTML =
-      `<div class="stat"><strong>${money(spent)}</strong><span>Потрачено на доноров и расходы</span></div><div class="stat"><strong>${money(revenue)}</strong><span>Выручка от продаж</span></div><div class="stat"><strong>${soldParts.length}${unknownSales ? " + " + unknownSales + " без суммы" : ""}</strong><span>Продано деталей</span></div><div class="stat"><strong>${money(revenue - spent)}</strong><span>Выручка минус затраты</span></div><div class="stat"><strong>${parts.length}</strong><span>Всего деталей</span></div><div class="stat"><strong>${available.length}</strong><span>В наличии</span></div><div class="stat"><strong>${money(available.reduce((s, p) => s + p.price, 0))}</strong><span>Стоимость в наличии</span></div>`;
+    const metrics = [
+      ["Всего деталей", parts.length],
+      ["В наличии", available.length],
+      [
+        "Стоимость в наличии",
+        money(available.reduce((sum, p) => sum + p.price, 0)),
+      ],
+      [
+        "Продано деталей",
+        soldParts.length,
+        unknownSales ? `Ещё ${unknownSales} без суммы` : "",
+      ],
+      ["Выручка от продаж", money(revenue)],
+      ["Вложено в доноров", money(spent)],
+      ["Результат", money(revenue - spent), "Выручка минус затраты"],
+    ];
+    $("#stats").innerHTML = metrics
+      .map(
+        ([label, value, note]) => `
+      <div class="stat"><span>${label}</span><strong>${value}</strong>${note ? `<small>${note}</small>` : ""}</div>
+    `,
+      )
+      .join("");
     const q = $("#search").value.toLocaleLowerCase().trim(),
       st = $("#status").value;
     let list = parts.filter(
@@ -122,7 +209,11 @@ export function mountWarehouse() {
               `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b>▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="hint">${esc(p.location || "Нет места")}</span></div><p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p></div></button>`,
           )
           .join("")
-      : `<div class="empty"><h2>${parts.length ? "Ничего не найдено" : "Начните с первой детали"}</h2><p>${parts.length ? "Попробуйте другой номер или измените фильтр." : "Добавьте фотографию, номер и место хранения. Всё нужное для продажи будет в одной карточке."}</p>${!parts.length ? '<button class="primary" id="first">＋ Добавить запчасть</button>' : ""}</div>`;
+      : `<div class="empty"><h2>${parts.length ? "Ничего не найдено" : "Начните с первой детали"}</h2><p>${parts.length ? "Попробуйте другой номер или сбросьте фильтры." : "Добавьте фотографию, номер и место хранения. Всё нужное для продажи будет в одной карточке."}</p>${!parts.length ? '<button id="first">Добавить запчасть</button>' : '<button type="button" id="reset-empty">Сбросить фильтры</button>'}</div>`;
+    $("#reset-empty")?.addEventListener("click", () => {
+      $("#all-parts").click();
+      $("#search").focus();
+    });
     $("#first")?.addEventListener("click", () => edit());
     document
       .querySelectorAll(".card")
@@ -138,7 +229,7 @@ export function mountWarehouse() {
     photoDraft = p ? [...p.photos] : [];
     $("#detail").close();
     $("#editor").innerHTML =
-      `<form id="part-form"><div class="dialog-head"><h2>${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price ?? 0, "number")}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button><button class="primary" type="submit">Сохранить деталь</button></div></form>`;
+      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price ?? 0, "number")}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button><button class="primary" type="submit">Сохранить деталь</button></div></form>`;
     $("#editor")
       .querySelectorAll("[data-close]")
       .forEach((b) => (b.onclick = () => $("#editor").close()));
@@ -228,6 +319,7 @@ export function mountWarehouse() {
     };
     preview();
     $("#editor").showModal();
+    $("#part-form [name=name]").focus();
   }
   function preview() {
     $("#photos-preview").innerHTML = photoDraft
@@ -280,7 +372,7 @@ export function mountWarehouse() {
       ["Источник", p.source],
     ];
     $("#detail").innerHTML =
-      `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2>${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<div class="tools"><button id="label">Печать QR-этикетки</button><button id="print-card">Печать карточки A4</button></div><p class="hint">QR содержит складской номер. Чтобы открыть карточку, нажмите «Найти по QR» в каталоге.</p></div><div><strong class="price">${money(p.price)}</strong><p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : '<button class="primary" id="sell">Продать деталь</button>'}<button id="edit">Редактировать</button></div>`;
+      `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2 id="part-title">${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<div class="tools"><button id="label">Печать QR-этикетки</button><button id="print-card">Печать карточки A4</button></div><p class="hint">QR содержит складской номер. Чтобы открыть карточку, нажмите «Найти по QR» в каталоге.</p></div><div><strong class="price">${money(p.price)}</strong><p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button><button id="edit">Редактировать</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : '<button class="primary" id="sell">Продать деталь</button>'}</div>`;
     $("#check-price").onclick = () =>
       guarded(async () => {
         $("#check-price").disabled = true;
@@ -412,7 +504,11 @@ export function mountWarehouse() {
       const file = e.target.files[0];
       e.target.value = "";
       if (!file) return;
-      const zip = await JSZip.loadAsync(file);
+      const zip = await JSZip.loadAsync(file).catch(() => {
+        throw Error(
+          "Не удалось открыть ZIP. Выберите резервную копию, скачанную из «Разбери».",
+        );
+      });
       if (!zip.file("catalog.json")) throw Error("В архиве нет catalog.json");
       const data = JSON.parse(await zip.file("catalog.json").async("string"));
       if (

@@ -362,3 +362,36 @@ test("Excel imports the first worksheet directly", async ({ page }) => {
   await page.locator("#confirm-import").click();
   await expect(page.locator(".card")).toContainText("Крыло заднее");
 });
+
+test("keyboard reaches the catalog and resets a search without losing focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "К основному содержанию" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#warehouse-main")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#add")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Новая запчасть" }),
+  ).toBeVisible();
+  const name = page.getByLabel("Название *", { exact: true });
+  await expect(name).toBeFocused();
+  await name.fill("Фара для проверки");
+  await page.getByRole("button", { name: "Сохранить деталь" }).click();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await page.getByLabel("Поиск запчастей").fill("другой номер");
+  await page.getByRole("button", { name: "Сбросить фильтры" }).press("Enter");
+  await expect(page.getByLabel("Поиск запчастей")).toBeFocused();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+});
