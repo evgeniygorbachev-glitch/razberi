@@ -10,9 +10,19 @@ const filename = /^[0-9a-f-]{36}$/;
 const mediaTypes = ["image/jpeg", "image/png", "image/webp"];
 const avitoHost = "https://api.avito.ru";
 
-async function avitoAccess() {
-  const clientId = Deno.env.get("AVITO_CLIENT_ID");
-  const clientSecret = Deno.env.get("AVITO_CLIENT_SECRET");
+type AvitoCredentials = { clientId?: string; clientSecret?: string };
+
+async function savedAvitoCredentials(): Promise<AvitoCredentials> {
+  const { data, error } = await privileged.rpc("warehouse_integration_get", { provider: "avito" });
+  if (error) throw Error("Avito credential store");
+  return data ?? {
+    clientId: Deno.env.get("AVITO_CLIENT_ID"),
+    clientSecret: Deno.env.get("AVITO_CLIENT_SECRET"),
+  };
+}
+
+async function avitoAccess(credentials?: AvitoCredentials) {
+  const { clientId, clientSecret } = credentials ?? await savedAvitoCredentials();
   if (!clientId || !clientSecret) return { state: "not_configured" } as const;
   const response = await fetch(avitoHost + "/token", {
     method: "POST",
@@ -127,6 +137,25 @@ Deno.serve(async (request) => {
   const url = new URL(request.url);
   const action = url.searchParams.get("action");
   try {
+    if (action === "avito-credentials" && request.method === "POST") {
+      if (profile.role !== "admin") return json({ error: "Требуются права администратора" }, 403);
+      const { clientId, clientSecret } = await request.json();
+      const keyPattern = /^[!-~]{8,256}$/;
+      if (typeof clientId !== "string" || typeof clientSecret !== "string" ||
+        !keyPattern.test(clientId) || !keyPattern.test(clientSecret))
+        return json({ error: "Вставьте оба ключа Авито целиком." }, 400);
+
+      const access = await avitoAccess({ clientId, clientSecret });
+      if (access.state !== "authenticated")
+        return json({ error: "Авито отклонил новые ключи. Проверьте Client ID и Client Secret." }, 400);
+
+      const { error } = await privileged.rpc("warehouse_integration_set", {
+        provider: "avito", credentials: { clientId, clientSecret },
+      });
+      if (error) return json({ error: "Не удалось сохранить ключи интеграции." }, 502);
+      return json({ saved: true });
+    }
+
     if (action === "avito-status" && request.method === "GET") {
       if (profile.role !== "admin") return json({ error: "Требуются права администратора" }, 403);
       const access = await avitoAccess();

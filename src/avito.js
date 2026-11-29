@@ -2,8 +2,8 @@ import { edge } from "./cloud.js";
 import { reviewStatus } from "./price-review.js";
 
 const connectionMessages = {
-  not_configured: "Добавьте новые ключи Авито в секреты Supabase.",
-  bad_credentials: "Авито отклонил пару ключей. Проверьте ключи в Supabase.",
+  not_configured: "Добавьте ключи в личном кабинете в разделе «Интеграции».",
+  bad_credentials: "Авито отклонил ключи. Проверьте их в разделе «Интеграции».",
   access_denied:
     "Авторизация прошла. У кабинета нет доступа к настройкам автозагрузки.",
   profile_missing:
@@ -11,6 +11,14 @@ const connectionMessages = {
   disabled: "Авторизация прошла. Автозагрузка в кабинете выключена.",
   enabled: "Авторизация прошла. Автозагрузка в кабинете включена.",
 };
+
+export function avitoConnectionMessage(state, feedCount) {
+  const message =
+    connectionMessages[state] || "Не удалось определить статус подключения.";
+  return Number.isInteger(feedCount)
+    ? `${message} Источников в профиле — ${feedCount}.`
+    : message;
+}
 
 function requiredDetails(part) {
   const missing = [];
@@ -32,7 +40,7 @@ export function openAvito({ parts, userId, isAdmin }) {
       <p class="hint">Выберите одну деталь, чтобы подготовить текст объявления для ручной публикации на Авито.</p>
       ${
         isAdmin
-          ? `<div class="tools"><button type="button" id="avito-connect">Проверить подключение</button><a href="https://www.avito.ru/autoload/settings" target="_blank" rel="noopener noreferrer">Настройки Авито</a></div><p role="status" id="avito-connection"></p>
+          ? `<div class="tools"><button type="button" id="avito-connect">Проверить подключение</button><a href="#account/integrations" data-open-integrations>Настройки подключения</a></div><p role="status" id="avito-connection"></p>
       <details id="avito-categories" open><summary>Категории объявлений Авито</summary>
         <button type="button" data-category-sync>Обновить разделы с Авито</button>
         <p role="status">Загрузите актуальные разделы из Авито.</p>
@@ -163,11 +171,7 @@ export function openAvito({ parts, userId, isAdmin }) {
         const { state, feedCount } = await (
           await edge("avito-status", { method: "GET" })
         ).json();
-        connection.textContent =
-          connectionMessages[state] ||
-          "Не удалось определить статус подключения.";
-        if (Number.isInteger(feedCount))
-          connection.textContent += ` Источников в профиле — ${feedCount}.`;
+        connection.textContent = avitoConnectionMessage(state, feedCount);
       } catch (error) {
         connection.textContent = error.message;
       } finally {
@@ -203,6 +207,8 @@ export function openAvito({ parts, userId, isAdmin }) {
     if (part) showListingDraft(part);
   };
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  const settingsLink = dialog.querySelector("[data-open-integrations]");
+  if (settingsLink) settingsLink.onclick = () => dialog.close();
   search.oninput = selectedOnly.onchange = render;
   render();
   dialog.showModal();
