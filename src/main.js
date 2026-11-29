@@ -240,6 +240,9 @@ export function mountWarehouse() {
         location.reload();
       },
     });
+    const prepareFromAccount = $("[data-open-catalog-avito]");
+    if (prepareFromAccount)
+      prepareFromAccount.onclick = () => $("#avito").click();
     if (profile.role !== "admin") $("#restore").hidden = true;
   }
   function render() {

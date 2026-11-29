@@ -24,7 +24,13 @@ async function warehouseFetch(input, options = {}) {
   const transfer =
     address.includes("/storage/v1/object") ||
     /[?&]action=(photo|backup)(?:&|$)/.test(address);
-  const timeout = AbortSignal.timeout(transfer ? 90000 : 25000);
+  const autoloadWrite =
+    /[?&]action=avito-(profile|prepare-feed|start-upload)(?:&|$)/.test(
+      address,
+    ) && options.method === "POST";
+  const timeout = AbortSignal.timeout(
+    transfer ? 90000 : autoloadWrite ? 60000 : 25000,
+  );
   const original =
     options.signal ?? (input instanceof Request ? input.signal : null);
   const signal = original ? AbortSignal.any([original, timeout]) : timeout;
