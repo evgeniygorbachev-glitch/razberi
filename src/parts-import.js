@@ -5,6 +5,7 @@ const columns = {
   name: ["название", "наименование", "name"],
   price: ["цена", "цена, ₽", "price"],
   status: ["статус", "status"],
+  category: ["категория", "category"],
   oem: ["oem", "oem-номер"],
   cross: ["кросс-номера", "cross"],
   fitment: ["применимость", "fitment"],

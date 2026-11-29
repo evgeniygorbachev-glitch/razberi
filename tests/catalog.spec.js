@@ -415,3 +415,40 @@ test("the editor saves a new item before opening its QR label", async ({
   await page.reload();
   await expect(page.locator(".card")).toHaveAttribute("data-id", code);
 });
+
+test("категории видны в каталоге и сохраняются в карточке", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const filter = page.locator("#part-category-filter");
+  await expect(
+    filter.getByRole("option", { name: "Оптика", exact: true }),
+  ).toHaveCount(1);
+
+  const addPart = async (name, category) => {
+    await page.locator("#add").click();
+    await page.getByLabel("Название *", { exact: true }).fill(name);
+    if (category)
+      await page.locator('[name="category"]').selectOption(category);
+    await page
+      .getByRole("button", { name: "Сохранить деталь", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Открыть " + name }),
+    ).toBeVisible();
+  };
+  await addPart("Фара", "Оптика");
+  await addPart("Крепёж");
+  await page.reload();
+  await filter.selectOption({ label: "Оптика" });
+  await expect(page.locator(".card")).toHaveCount(1);
+  await page.getByRole("button", { name: "Открыть Фара", exact: true }).click();
+  await expect(
+    page.locator("#detail").getByText("Оптика", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await filter.selectOption({ label: "Без категории" });
+  await expect(page.locator(".card h3")).toHaveText("Крепёж");
+  await page.getByRole("button", { name: "Все запчасти", exact: true }).click();
+  await expect(page.locator(".card")).toHaveCount(2);
+});

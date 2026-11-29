@@ -41,6 +41,22 @@ const money = (n) =>
 let donors = [];
 let donorFilter = "";
 const statuses = ["В наличии", "В резерве", "Продана"];
+const partCategories = [
+  "Двигатель и навесное",
+  "Трансмиссия",
+  "Кузов",
+  "Оптика",
+  "Подвеска",
+  "Рулевое управление",
+  "Тормозная система",
+  "Электрика и электроника",
+  "Салон",
+  "Охлаждение и климат",
+  "Топливная система",
+  "Выхлопная система",
+  "Колёса и шины",
+  "Прочее",
+];
 let parts = [],
   photoDraft = [],
   active = null,
@@ -121,6 +137,7 @@ export function mountWarehouse() {
             ${cloud ? '<button type="button" id="avito">Авито</button>' : ""}
           </div>
           <div class="catalog-filter-row">
+            <label>Категория запчасти<select id="part-category-filter"></select></label>
             <label>Статус<select id="status"><option value="">Все статусы</option>${statuses.map((status) => `<option>${status}</option>`).join("")}</select></label>
             <label>Статус цены<select id="price-check"><option value="">Все цены</option>${
               cloud
@@ -234,11 +251,26 @@ export function mountWarehouse() {
         unknownSales ? `Ещё ${unknownSales} без суммы` : "",
       ),
     ].join("");
+    const categoryFilter = $("#part-category-filter");
+    const selectedCategory = categoryFilter.value;
+    const filterOptions =
+      '<option value="">Все категории</option><option value=":uncategorized">Без категории</option>' +
+      categoryOptions(undefined, "category:");
+    if (categoryFilter.dataset.options !== filterOptions) {
+      categoryFilter.innerHTML = filterOptions;
+      categoryFilter.dataset.options = filterOptions;
+      categoryFilter.value = selectedCategory;
+    }
+    const category = categoryFilter.value;
     const q = $("#search").value.toLocaleLowerCase().trim(),
       st = $("#status").value;
     let list = parts.filter(
       (p) =>
         (!st || p.status === st) &&
+        (!category ||
+          (category === ":uncategorized"
+            ? !p.category
+            : "category:" + p.category === category)) &&
         (!donorFilter || p.donorId === donorFilter) &&
         (!$("#price-check").value ||
           (cloud
@@ -246,7 +278,16 @@ export function mountWarehouse() {
             : Boolean(p.priceCheckedAt) ===
               ($("#price-check").value === "yes"))) &&
         (!q ||
-          [p.name, p.id, p.oem, p.cross, p.fitment, p.donor, p.location]
+          [
+            p.name,
+            p.id,
+            p.oem,
+            p.cross,
+            p.fitment,
+            p.donor,
+            p.location,
+            p.category,
+          ]
             .join(" ")
             .toLocaleLowerCase()
             .includes(q)),
@@ -264,7 +305,7 @@ export function mountWarehouse() {
       ? list
           .map(
             (p) =>
-              `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover${p.photos.length ? "" : " cover-placeholder"}">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b aria-hidden="true">▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="card-location">${p.location ? `Место: ${esc(p.location)}` : "Место не указано"}</span></div>${cloud ? `<p class="review-state ${reviewStatus(p)}">${reviewLabels[reviewStatus(p)]}</p>${p.discountReview?.status === "pending" ? '<p class="review-state pending">Снижение на согласовании</p>' : ""}` : `<p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p>`}</div></button>`,
+              `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover${p.photos.length ? "" : " cover-placeholder"}">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b aria-hidden="true">▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3>${p.category ? `<p>${esc(p.category)}</p>` : ""}<p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="card-location">${p.location ? `Место: ${esc(p.location)}` : "Место не указано"}</span></div>${cloud ? `<p class="review-state ${reviewStatus(p)}">${reviewLabels[reviewStatus(p)]}</p>${p.discountReview?.status === "pending" ? '<p class="review-state pending">Снижение на согласовании</p>' : ""}` : `<p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p>`}</div></button>`,
           )
           .join("")
       : `<div class="empty"><h2>${parts.length ? "Ничего не найдено" : "Начните с первой детали"}</h2><p>${parts.length ? "Попробуйте другой номер или сбросьте фильтры." : "Добавьте фотографию, номер и место хранения. Всё нужное для продажи будет в одной карточке."}</p>${!parts.length ? '<button id="first">Добавить запчасть</button>' : '<button type="button" id="reset-empty">Сбросить фильтры</button>'}</div>`;
@@ -281,6 +322,21 @@ export function mountWarehouse() {
       : "";
     refreshReviewList();
   }
+  function categoryOptions(selected, prefix = "") {
+    return [
+      ...new Set([
+        ...partCategories,
+        ...parts.map((part) => part.category).filter(Boolean),
+      ]),
+    ]
+      .sort((a, b) => a.localeCompare(b, "ru"))
+      .map(
+        (name) =>
+          `<option value="${esc(prefix + name)}" ${name === selected ? "selected" : ""}>${esc(name)}</option>`,
+      )
+      .join("");
+  }
+
   const field = (label, name, value = "", type = "text", readOnly = false) =>
     `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${readOnly ? "readonly" : ""} ${name === "name" ? 'required maxlength="180"' : ""} ${type === "number" ? 'min="0" max="999999999" step="0.01"' : ""}></label>`;
   function edit(p) {
@@ -288,7 +344,7 @@ export function mountWarehouse() {
     photoDraft = p ? [...p.photos] : [];
     $("#detail").close();
     $("#editor").innerHTML =
-      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price || (cloud ? "" : 0), "number", cloud && !!p && reviewStatus(p) === "approved")}${cloud && p && reviewStatus(p) === "approved" ? '<p class="hint wide">Согласованную цену можно снизить через заявку в карточке детали.</p>' : ""}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button>${p ? '<button class="primary" type="submit">Сохранить деталь</button><button type="submit" id="save-print">Сохранить и печатать этикетку</button>' : '<button class="primary" type="submit" id="save-print">Сохранить и печатать этикетку</button><button type="submit">Сохранить деталь</button>'}</div></form>`;
+      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}<label>Категория запчасти<select name="category"><option value="">Без категории</option>${categoryOptions(p?.category)}</select></label>${field("Цена, ₽", "price", p?.price || (cloud ? "" : 0), "number", cloud && !!p && reviewStatus(p) === "approved")}${cloud && p && reviewStatus(p) === "approved" ? '<p class="hint wide">Согласованную цену можно снизить через заявку в карточке детали.</p>' : ""}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button>${p ? '<button class="primary" type="submit">Сохранить деталь</button><button type="submit" id="save-print">Сохранить и печатать этикетку</button>' : '<button class="primary" type="submit" id="save-print">Сохранить и печатать этикетку</button><button type="submit">Сохранить деталь</button>'}</div></form>`;
     $("#editor")
       .querySelectorAll("[data-close]")
       .forEach((b) => (b.onclick = () => $("#editor").close()));
@@ -435,6 +491,7 @@ export function mountWarehouse() {
             ],
           ]
         : []),
+      ["Категория", p.category],
       ["OEM", p.oem],
       ["Донор", p.donor],
       ["Место", p.location],
@@ -549,8 +606,12 @@ export function mountWarehouse() {
     $("#detail").showModal();
   }
   $("#add").onclick = () => edit();
-  ["search", "status", "price-check", "sort"].forEach((id) =>
-    $("#" + id).addEventListener(id === "search" ? "input" : "change", render),
+  ["search", "status", "price-check", "sort", "part-category-filter"].forEach(
+    (id) =>
+      $("#" + id).addEventListener(
+        id === "search" ? "input" : "change",
+        render,
+      ),
   );
   async function backupTo(destination, button) {
     button.disabled = true;
@@ -694,6 +755,7 @@ export function mountWarehouse() {
           photos: [],
         };
         for (const key of [
+          "category",
           "donor",
           "oem",
           "location",
@@ -745,6 +807,7 @@ export function mountWarehouse() {
         "salePrice",
         "saleChannel",
         "status",
+        "category",
         "oem",
         "cross",
         "fitment",
@@ -761,6 +824,7 @@ export function mountWarehouse() {
         "Фактическая цена продажи",
         "Канал продажи",
         "Статус",
+        "Категория",
         "OEM",
         "Кросс-номера",
         "Применимость",
@@ -869,6 +933,7 @@ export function mountWarehouse() {
     $("#search").value = "";
     $("#status").value = "";
     $("#price-check").value = "";
+    $("#part-category-filter").value = "";
     render();
   };
   const businessDialog = document.createElement("dialog");
@@ -983,6 +1048,7 @@ export function mountWarehouse() {
           $("#search").value = "";
           $("#status").value = "";
           $("#price-check").value = "";
+          $("#part-category-filter").value = "";
           businessDialog.close();
           render();
         }),
@@ -1054,7 +1120,7 @@ export function mountWarehouse() {
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     dialog.querySelector("#csv-template").onclick = () => {
       const headers =
-        "Артикул;Название;Цена;Статус;OEM;Кросс-номера;Применимость;Донор;Место;Состояние;Описание";
+        "Артикул;Название;Цена;Статус;Категория;OEM;Кросс-номера;Применимость;Донор;Место;Состояние;Описание";
       const file = new Blob(["\uFEFF" + headers + "\r\n"], {
         type: "text/csv;charset=utf-8",
       });

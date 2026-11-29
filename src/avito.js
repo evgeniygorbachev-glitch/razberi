@@ -32,15 +32,15 @@ export function openAvito({ parts, userId, isAdmin }) {
       ${
         isAdmin
           ? `<div class="tools"><button type="button" id="avito-connect">Проверить подключение</button><a href="https://www.avito.ru/autoload/settings" target="_blank" rel="noopener noreferrer">Настройки Авито</a></div><p role="status" id="avito-connection"></p>
-      <details id="avito-categories"><summary>Разделы Авито</summary>
+      <details id="avito-categories" open><summary>Категории объявлений Авито</summary>
         <button type="button" data-category-sync>Обновить разделы с Авито</button>
-        <p role="status"></p>
+        <p role="status">Загрузите актуальные разделы из Авито.</p>
         <label hidden>Раздел объявления<select></select></label>
         <ul hidden></ul>
       </details>`
-          : ""
+          : '<p class="hint">Категории объявлений Авито может загрузить администратор.</p>'
       }
-      <label>Найти деталь <input type="search" autocomplete="off" placeholder="Название, OEM или складской номер"></label>
+      <label>Найти деталь <input type="search" autocomplete="off" placeholder="Название, категория, OEM или номер"></label>
       <label class="avito-filter"><input type="checkbox" id="avito-selected-only"> Только отмеченные</label>
       <p class="hint" id="avito-count" role="status"></p>
       <ul class="avito-parts"></ul>
@@ -77,7 +77,7 @@ export function openAvito({ parts, userId, isAdmin }) {
     const matching = parts.filter(
       (part) =>
         (!selectedOnly.checked || selected.has(part.id)) &&
-        [part.id, part.name, part.oem].some((value) =>
+        [part.id, part.name, part.oem, part.category].some((value) =>
           value?.toLowerCase().includes(query),
         ),
     );
@@ -94,7 +94,9 @@ export function openAvito({ parts, userId, isAdmin }) {
       mark.checked = selected.has(part.id);
       mark.disabled = busy || (selected.size === 20 && !mark.checked);
       const title = document.createElement("span");
-      title.textContent = `${part.name} · ${part.id}`;
+      title.textContent = [part.name, part.id, part.category]
+        .filter(Boolean)
+        .join(" · ");
       label.append(mark, title);
       row.append(label);
       const missing = requiredDetails(part);
@@ -205,7 +207,7 @@ function setupCategories(section) {
   const list = section.querySelector("ul");
   let request = 0;
 
-  button.onclick = async () => {
+  async function loadCategories() {
     request++;
     button.disabled = select.disabled = true;
     label.hidden = list.hidden = true;
@@ -229,7 +231,10 @@ function setupCategories(section) {
     } finally {
       button.disabled = select.disabled = false;
     }
-  };
+  }
+
+  button.onclick = loadCategories;
+  void loadCategories();
 
   select.onchange = async () => {
     const current = ++request;
