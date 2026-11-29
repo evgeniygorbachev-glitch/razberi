@@ -1172,3 +1172,12 @@ dialog button:disabled {
   display: grid;
   gap: 8px;
 }
+
+#part-form .dialog-actions {
+  flex-wrap: wrap;
+}
+
+#part-form .dialog-actions p {
+  flex-basis: 100%;
+  margin: 0;
+}

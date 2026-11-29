@@ -175,14 +175,14 @@ async function putPhoto(photo) {
   return descriptor;
 }
 
+async function hydratePart(part) {
+  return { ...part, photos: await Promise.all(part.photos.map(getPhoto)) };
+}
+
 export async function refreshCatalog() {
   const state = await rpc("warehouse_read");
-  const parts = await Promise.all(
-    Object.values(state.parts).map(async (part) => ({
-      ...part,
-      photos: await Promise.all(part.photos.map(getPhoto)),
-    })),
-  );
+  const parts = await Promise.all(Object.values(state.parts).map(hydratePart));
+  if (state.revision < revision) return;
   records = { parts, donors: Object.values(state.donors) };
   revision = state.revision;
 }
@@ -213,10 +213,27 @@ async function apply(operation, target, payload, expected) {
   });
 }
 
+async function writeRows(operation, target, payload, expected) {
+  const saved = await rpc("warehouse_write", {
+    operation,
+    target,
+    payload,
+    expected,
+  });
+  const rows =
+    target === "parts"
+      ? await Promise.all(saved.rows.map(hydratePart))
+      : saved.rows;
+  if (saved.revision < revision) return;
+  const updated = new Map(records[target].map((row) => [row.id, row]));
+  for (const row of rows) updated.set(row.id, row);
+  records[target] = [...updated.values()];
+  revision = saved.revision;
+}
+
 export async function cloudWrite(items, store) {
   const expected = revision;
-  await apply("put", store, await serialize(items, store), expected);
-  await refreshCatalog();
+  await writeRows("put", store, await serialize(items, store), expected);
 }
 
 export async function cloudRemove(id) {
@@ -239,6 +256,5 @@ export async function cloudRestore(parts, donors) {
 }
 
 export async function cloudReview(id, action, fields = {}) {
-  await apply("review", "parts", { id, action, ...fields }, revision);
-  await refreshCatalog();
+  await writeRows("review", "parts", { id, action, ...fields }, revision);
 }
