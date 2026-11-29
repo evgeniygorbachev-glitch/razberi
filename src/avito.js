@@ -36,8 +36,9 @@ export function openAvito({ parts, userId, isAdmin }) {
       <details id="avito-categories" open><summary>Категории объявлений Авито</summary>
         <button type="button" data-category-sync>Обновить разделы с Авито</button>
         <p role="status">Загрузите актуальные разделы из Авито.</p>
-        <label hidden>Раздел объявления<select></select></label>
-        <ul hidden></ul>
+        <div data-category-levels></div>
+        <p class="hint" data-category-path hidden></p>
+        <ul data-category-fields hidden></ul>
       </details>`
           : '<p class="hint">Категории объявлений Авито может загрузить администратор.</p>'
       }
@@ -261,60 +262,108 @@ function showListingDraft(part) {
   draft.showModal();
 }
 
+function categoryTree(categories) {
+  const root = new Map();
+  for (const { id, name } of categories) {
+    if (!id || typeof name !== "string") continue;
+    let children = root;
+    let node;
+    for (const title of name.split(" → ").filter(Boolean)) {
+      if (!children.has(title))
+        children.set(title, { title, children: new Map() });
+      node = children.get(title);
+      children = node.children;
+    }
+    if (node) node.id = id;
+  }
+  return root;
+}
+
 function setupCategories(section) {
   const button = section.querySelector("[data-category-sync]");
-  const select = section.querySelector("select");
-  const label = select.closest("label");
+  const levels = section.querySelector("[data-category-levels]");
+  const path = section.querySelector("[data-category-path]");
   const status = section.querySelector("[role=status]");
-  const list = section.querySelector("ul");
-  let request = 0;
+  const list = section.querySelector("[data-category-fields]");
+  let selection = 0;
+
+  function clearFields() {
+    selection++;
+    list.hidden = true;
+    list.replaceChildren();
+    path.hidden = true;
+    path.textContent = "";
+  }
+
+  function addLevel(branch, parents = []) {
+    const depth = parents.length;
+    const label = document.createElement("label");
+    label.textContent =
+      depth === 0 ? "Раздел объявления" : `Подкатегория ${depth}`;
+    const select = document.createElement("select");
+    const options = [...branch.keys()]
+      .sort((a, b) => a.localeCompare(b, "ru"))
+      .map((title) => new Option(title, title));
+    select.replaceChildren(
+      new Option(depth ? "Выберите подкатегорию" : "Выберите раздел", ""),
+      ...options,
+    );
+    label.append(select);
+    levels.append(label);
+
+    select.onchange = () => {
+      while (label.nextElementSibling) label.nextElementSibling.remove();
+      clearFields();
+      const node = branch.get(select.value);
+      if (!node) {
+        status.textContent = depth
+          ? "Выберите подкатегорию."
+          : "Выберите раздел объявления.";
+        return;
+      }
+      const selected = [...parents, node.title];
+      if (node.children.size) {
+        status.textContent = "Выберите подкатегорию.";
+        addLevel(node.children, selected);
+      } else {
+        void loadFields(node.id, selected);
+      }
+    };
+  }
 
   async function loadCategories() {
-    request++;
-    button.disabled = select.disabled = true;
-    label.hidden = list.hidden = true;
-    list.replaceChildren();
+    clearFields();
+    levels.replaceChildren();
+    button.disabled = true;
     status.textContent = "Загружаем разделы…";
     try {
       const { categories } = await (
         await edge("avito-categories", { method: "GET" })
       ).json();
-      const prompt = new Option("Выберите раздел", "");
-      const options = categories
-        .sort((a, b) => a.name.localeCompare(b.name, "ru"))
-        .map(({ name, id }) => new Option(name, id));
-      select.replaceChildren(prompt, ...options);
-      label.hidden = !options.length;
-      status.textContent = options.length
-        ? `Разделов запчастей получено — ${options.length}.`
-        : "В справочнике не найдены разделы запчастей.";
+      const tree = categoryTree(categories);
+      if (tree.size) {
+        addLevel(tree);
+        status.textContent = "Выберите раздел объявления.";
+      } else {
+        status.textContent = "В справочнике не найдены разделы запчастей.";
+      }
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      button.disabled = select.disabled = false;
+      button.disabled = false;
     }
   }
 
-  button.onclick = loadCategories;
-  void loadCategories();
-
-  select.onchange = async () => {
-    const current = ++request;
-    list.hidden = true;
-    list.replaceChildren();
-    if (!select.value) {
-      status.textContent = "Выберите раздел для просмотра его полей.";
-      return;
-    }
+  async function loadFields(id, selected) {
+    const current = selection;
+    path.textContent = selected.join(" → ");
+    path.hidden = false;
     status.textContent = "Загружаем правила выбранного раздела…";
     try {
       const { fields } = await (
-        await edge("avito-category-fields", {
-          method: "GET",
-          id: select.value,
-        })
+        await edge("avito-category-fields", { method: "GET", id })
       ).json();
-      if (current !== request) return;
+      if (current !== selection) return;
       for (const field of fields) {
         const item = document.createElement("li");
         item.textContent = `${field.label} (${field.tag})${field.conditional ? " · зависит от других полей" : ""}`;
@@ -325,7 +374,10 @@ function setupCategories(section) {
         ? "Обязательные и условно обязательные поля XML."
         : "Авито не вернул обязательных полей XML для этого раздела.";
     } catch (error) {
-      if (current === request) status.textContent = error.message;
+      if (current === selection) status.textContent = error.message;
     }
-  };
+  }
+
+  button.onclick = loadCategories;
+  void loadCategories();
 }

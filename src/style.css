@@ -1167,3 +1167,8 @@ dialog button:disabled {
 [data-save-status]:empty {
   display: none;
 }
+
+.avito-dialog [data-category-levels] {
+  display: grid;
+  gap: 8px;
+}
