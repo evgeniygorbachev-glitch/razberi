@@ -198,7 +198,7 @@ test("CSV imports valid parts, skips duplicate stock codes and leaves invalid ba
 }) => {
   await page.goto("/");
   await page.locator("#import-csv").click();
-  const file = page.getByLabel("Файл CSV");
+  const file = page.getByLabel("Файл Excel или CSV");
   const csv = (text) => ({
     name: "parts.csv",
     mimeType: "text/csv",
@@ -267,4 +267,98 @@ test("QR file and camera open the exact card and stop the camera", async ({
   await expect
     .poll(() => page.evaluate(() => window.testQrTrack?.readyState))
     .toBe("ended");
+});
+
+test("A4 includes the main photo, QR and card data after printing labels", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await page.locator("#add").click();
+  await page.getByLabel("Название *", { exact: true }).fill("Зеркало");
+  await page
+    .getByLabel("Применимость", { exact: true })
+    .fill("Toyota Corolla E150");
+  await page
+    .getByLabel("Описание для покупателя")
+    .fill("Левое зеркало с подогревом");
+  await page.getByLabel("Внутренняя заметка").fill("Закрытая заметка");
+  await page.locator("#photos-input").setInputFiles({
+    name: "photo.png",
+    mimeType: "image/png",
+    buffer: await page.screenshot({
+      clip: { x: 0, y: 0, width: 100, height: 100 },
+    }),
+  });
+  await expect(page.locator("#photos-preview img")).toHaveCount(1);
+  await page.getByRole("button", { name: "Сохранить деталь" }).click();
+  await page.locator(".card").click();
+  await page.evaluate(() => (window.print = () => {}));
+  await page.locator("#label").click();
+  await page.locator("#print-label").click();
+  await page.locator(".card").click();
+  await page.locator("#print-card").click();
+  const printArea = page.locator("#print-area.part-paper");
+  await expect(printArea).toContainText("Toyota Corolla E150");
+  await expect(printArea).toContainText("Левое зеркало с подогревом");
+  await expect(printArea).not.toContainText("Закрытая заметка");
+  await expect(printArea.locator("img")).toHaveCount(2);
+  expect(await page.locator("#label-print-style").textContent()).toContain(
+    "size: A4",
+  );
+  await page.pdf({
+    path: info.outputPath("part-card.pdf"),
+    preferCSSPageSize: true,
+  });
+});
+
+test("Excel imports the first worksheet directly", async ({ page }) => {
+  const { default: JSZip } = await import("jszip");
+  const zip = new JSZip();
+  const office = "http://schemas.openxmlformats.org";
+  const sheet = office + "/spreadsheetml/2006/main";
+  const relationship = office + "/officeDocument/2006/relationships";
+  zip.file(
+    "[Content_Types].xml",
+    `<Types xmlns="${office}/package/2006/content-types">
+    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+    <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+    <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  </Types>`,
+  );
+  zip.file(
+    "_rels/.rels",
+    `<Relationships xmlns="${office}/package/2006/relationships">
+    <Relationship Id="rId1" Type="${relationship}/officeDocument" Target="xl/workbook.xml"/>
+  </Relationships>`,
+  );
+  zip.file(
+    "xl/workbook.xml",
+    `<workbook xmlns="${sheet}" xmlns:r="${relationship}">
+    <sheets><sheet name="Склад" sheetId="1" r:id="rId1"/></sheets>
+  </workbook>`,
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `<Relationships xmlns="${office}/package/2006/relationships">
+    <Relationship Id="rId1" Type="${relationship}/worksheet" Target="worksheets/sheet1.xml"/>
+  </Relationships>`,
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `<worksheet xmlns="${sheet}"><sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>Название</t></is></c><c r="B1" t="inlineStr"><is><t>Цена</t></is></c></row>
+    <row r="2"><c r="A2" t="inlineStr"><is><t>Крыло заднее</t></is></c><c r="B2"><v>3500</v></c></row>
+  </sheetData></worksheet>`,
+  );
+  await page.goto("/");
+  await page.locator("#import-csv").click();
+  await page.getByLabel("Файл Excel или CSV").setInputFiles({
+    name: "catalog.xlsx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: await zip.generateAsync({ type: "nodebuffer" }),
+  });
+  await expect(page.locator("#csv-preview")).toContainText("Крыло заднее");
+  await page.locator("#confirm-import").click();
+  await expect(page.locator(".card")).toContainText("Крыло заднее");
 });

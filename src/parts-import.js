@@ -14,9 +14,29 @@ const columns = {
   description: ["описание", "description"],
 };
 
-export async function readPartsCsv(file, existing) {
+export async function readPartsTable(file, existing) {
   if (file.size > 3 * 1024 * 1024)
-    throw Error("CSV должен быть не больше 3 МБ.");
+    throw Error("Таблица должна быть не больше 3 МБ.");
+  if (/\.xlsx$/i.test(file.name)) {
+    const { readSheet } = await import("read-excel-file/browser");
+    let rows;
+    try {
+      rows = await readSheet(file);
+    } catch {
+      throw Error(
+        "Не удалось открыть Excel. Проверьте, что это обычный файл .xlsx.",
+      );
+    }
+    return parseRows(
+      rows.filter((row) => row.some((cell) => String(cell ?? "").trim())),
+      existing,
+      false,
+    );
+  }
+  return parseRows(await readCsv(file), existing, true);
+}
+
+async function readCsv(file) {
   const source = await file.text();
   if (source.includes("\uFFFD"))
     throw Error("Сохраните таблицу в формате «CSV UTF-8».");
@@ -29,8 +49,15 @@ export async function readPartsCsv(file, existing) {
   );
   if (failure)
     throw Error(`Ошибка CSV около записи ${(failure.row ?? 0) + 1}.`);
-  const [headers = [], ...rows] = result.data;
-  const normalized = headers.map((header) => header.trim().toLowerCase());
+  return result.data;
+}
+
+function parseRows([headers = [], ...rows], existing, strictWidth) {
+  const normalized = headers.map((header) =>
+    String(header ?? "")
+      .trim()
+      .toLowerCase(),
+  );
   const positions = Object.fromEntries(
     Object.entries(columns).map(([key, aliases]) => [
       key,
@@ -50,7 +77,7 @@ export async function readPartsCsv(file, existing) {
     const values = Object.fromEntries(
       Object.keys(columns).map((key) => [
         key,
-        (row[positions[key]] ?? "").trim(),
+        String(row[positions[key]] ?? "").trim(),
       ]),
     );
     const id = values.id.toUpperCase();
@@ -58,7 +85,7 @@ export async function readPartsCsv(file, existing) {
     const price = Number(priceText);
     const status = values.status || "В наличии";
     let error = "";
-    if (row.length !== headers.length)
+    if (strictWidth && row.length !== headers.length)
       error = "число полей отличается от заголовка";
     else if (!values.name || values.name.length > 180)
       error = "укажите название до 180 знаков";

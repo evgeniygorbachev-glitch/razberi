@@ -17,7 +17,10 @@ const uploaded = new WeakMap();
 const objectIds = new Map();
 
 export function emailFor(login) {
-  return login.trim().toLowerCase() + "@razberi.example.com";
+  const identifier = login.trim().toLowerCase();
+  return identifier.includes("@")
+    ? identifier
+    : identifier + "@razberi.example.com";
 }
 
 export async function rpc(name, params) {

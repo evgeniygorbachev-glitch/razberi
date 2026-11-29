@@ -37,7 +37,7 @@ async function start() {
 }
 function login(message = "") {
   root.innerHTML = `<main class="login"><h1>Разбери</h1><p>Вход в общий склад</p>
-    <form><label>Логин<input name="username" autocomplete="username" required></label>
+    <form><label>Логин или email<input name="username" autocomplete="username" autocapitalize="none" required></label>
     <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label>
     <p role="alert"></p><button class="primary">Войти</button></form><p><a href="?local=1">Открыть прежнюю базу в этом браузере</a></p></main>`;
   const form = root.querySelector("form");
@@ -54,7 +54,10 @@ function login(message = "") {
         email: emailFor(fields.get("username")),
         password: fields.get("password"),
       });
-      if (error) throw Error("Не удалось войти. Проверьте логин и пароль.");
+      if (error?.code === "email_not_confirmed")
+        throw Error("Почта ещё не подтверждена в Supabase.");
+      if (error)
+        throw Error("Не удалось войти. Проверьте логин или email и пароль.");
       await enter();
       await refreshCatalog();
       form.reset();

@@ -1,5 +1,5 @@
 import { cloud, profile, edge, useDisk, localMode } from "./cloud.js";
-import { readPartsCsv } from "./csv-import.js";
+import { readPartsTable } from "./parts-import.js";
 import { openAdmin } from "./admin.js";
 import QRCode from "qrcode";
 import JSZip from "jszip";
@@ -61,7 +61,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(u), 30000);
 }
 $("#app").innerHTML =
-  `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">${cloud ? "Общий склад" : "Ваш локальный склад"}</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>${cloud ? "Общая база склада" : "База хранится только в этом браузере."}</b><br>${cloud ? "Сотрудники видят общие карточки, продажи и остатки. Нажмите «Обновить склад», чтобы загрузить последние правки." : "Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера."}</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><button id="scan-qr">Найти по QR</button><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools">${localMode ? '<a class="button" href="./">Перейти в общий склад</a>' : ""}${cloud ? `<button id="cloud-refresh">Обновить склад</button>${profile.role === "admin" ? `<button id="admin">Админ-панель</button>${useDisk ? '<button id="disk-backup">Копия на Яндекс Диск</button>' : ""}` : ""}<button id="cloud-logout">Выйти</button>` : ""}<button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="import-csv">Импорт CSV</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.4 · ${cloud ? "Данные доступны участникам склада после входа." : "Фото и данные остаются в этом браузере."} Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
+  `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">${cloud ? "Общий склад" : "Ваш локальный склад"}</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>${cloud ? "Общая база склада" : "База хранится только в этом браузере."}</b><br>${cloud ? "Сотрудники видят общие карточки, продажи и остатки. Нажмите «Обновить склад», чтобы загрузить последние правки." : "Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера."}</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><button id="scan-qr">Найти по QR</button><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools">${localMode ? '<a class="button" href="./">Перейти в общий склад</a>' : ""}${cloud ? `<button id="cloud-refresh">Обновить склад</button>${profile.role === "admin" ? `<button id="admin">Админ-панель</button>${useDisk ? '<button id="disk-backup">Копия на Яндекс Диск</button>' : ""}` : ""}<button id="cloud-logout">Выйти</button>` : ""}<button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="import-csv">Импорт Excel / CSV</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.5 · ${cloud ? "Данные доступны участникам склада после входа." : "Фото и данные остаются в этом браузере."} Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
 document.body.append($("#print-area"));
 if (cloud) {
   $("#cloud-refresh").onclick = () => location.reload();
@@ -274,7 +274,7 @@ function show(id) {
     ["Источник", p.source],
   ];
   $("#detail").innerHTML =
-    `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2>${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<button id="label">Печать QR-этикетки</button><p class="hint">QR содержит складской номер. Чтобы открыть карточку, нажмите «Найти по QR» в каталоге.</p></div><div><strong class="price">${money(p.price)}</strong><p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : '<button class="primary" id="sell">Продать деталь</button>'}<button id="edit">Редактировать</button></div>`;
+    `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2>${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<div class="tools"><button id="label">Печать QR-этикетки</button><button id="print-card">Печать карточки A4</button></div><p class="hint">QR содержит складской номер. Чтобы открыть карточку, нажмите «Найти по QR» в каталоге.</p></div><div><strong class="price">${money(p.price)}</strong><p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : '<button class="primary" id="sell">Продать деталь</button>'}<button id="edit">Редактировать</button></div>`;
   $("#check-price").onclick = () =>
     guarded(async () => {
       $("#check-price").disabled = true;
@@ -336,6 +336,7 @@ function show(id) {
           ($("#hero-photo").src = url(p.photos[+b.dataset.photo].blob))),
     );
   $("#label").onclick = () => openLabel(p);
+  $("#print-card").onclick = () => guarded(() => printPartCard(p));
   $("#detail").showModal();
 }
 $("#add").onclick = () => edit();
@@ -794,13 +795,13 @@ $("#scan-qr").onclick = () =>
 $("#import-csv").onclick = () => {
   const dialog = document.createElement("dialog");
   dialog.id = "csv-import";
-  dialog.innerHTML = `<div class="dialog-head"><h2>Импорт запчастей из CSV</h2>
+  dialog.innerHTML = `<div class="dialog-head"><h2>Импорт запчастей</h2>
     <button id="close-import" aria-label="Закрыть">✕</button></div>
     <div class="dialog-body">
-      <p>Поддерживается CSV UTF-8 из Excel или экспорта склада. Обязательная колонка — «Название».</p>
+      <p>Загрузите первый лист Excel (.xlsx) или CSV UTF-8. В первой строке нужна колонка «Название».</p>
       <p class="hint">Совпадающие артикулы пропускаются. Строкам без артикула присваиваются новые номера. Для переноса фотографий и истории продаж используйте ZIP.</p>
       <button id="csv-template">Скачать шаблон CSV</button>
-      <label class="scanner-file">Файл CSV<input type="file" accept=".csv,text/csv"></label>
+      <label class="scanner-file">Файл Excel или CSV<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       <p role="status"></p>
       <ul id="csv-preview"></ul>
     </div>
@@ -832,7 +833,7 @@ $("#import-csv").onclick = () => {
     if (!file) return;
     status.textContent = "Проверяю таблицу…";
     try {
-      const result = await readPartsCsv(file, parts);
+      const result = await readPartsTable(file, parts);
       if (!dialog.open || current !== selection) return;
       parsed = result;
       status.textContent = `К добавлению: ${parsed.parts.length}. Совпадающих артикулов: ${parsed.skipped}.`;
@@ -867,3 +868,74 @@ $("#import-csv").onclick = () => {
   };
   dialog.showModal();
 };
+
+async function printPartCard(part) {
+  const button = $("#print-card");
+  button.disabled = true;
+  try {
+    const photo = part.photos[0]
+      ? URL.createObjectURL(part.photos[0].blob)
+      : "";
+    try {
+      const qr = await QRCode.toDataURL(part.id, { width: 240, margin: 4 });
+      const fields = [
+        ["Складской номер", part.id],
+        ["Статус", part.status],
+        ["Цена", money(part.price)],
+        ["OEM", part.oem],
+        ["Полка", part.location],
+        ["Донор", part.donor],
+        ["Состояние", part.condition],
+      ];
+      const sections = [
+        ["Применимость", part.fitment],
+        ["Кросс-номера", part.cross],
+        ["Описание", part.description],
+      ];
+      const area = $("#print-area");
+      area.className = "part-paper";
+      area.innerHTML = `<article>
+        <div class="part-paper-head"><div><p>Карточка запчасти</p><h2>${esc(part.name)}</h2></div>
+        <img class="part-paper-qr" src="${esc(qr)}" alt="QR-код ${esc(part.id)}"></div>
+        ${photo ? `<img class="part-paper-photo" src="${photo}" alt="Фото детали">` : ""}
+        <dl>${fields
+          .filter(([, value]) => value)
+          .map(
+            ([label, value]) =>
+              `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`,
+          )
+          .join("")}</dl>
+        ${sections
+          .filter(([, value]) => value)
+          .map(
+            ([label, value]) =>
+              `<section><h3>${label}</h3><p>${esc(value)}</p></section>`,
+          )
+          .join("")}
+      </article>`;
+      let style = $("#label-print-style");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "label-print-style";
+        document.head.append(style);
+      }
+      style.textContent = "@media print { @page { size: A4; margin: 14mm; } }";
+      await Promise.all(
+        [...area.querySelectorAll("img")].map((image) => image.decode()),
+      );
+      $("#detail").close();
+      if (photo)
+        window.addEventListener(
+          "afterprint",
+          () => URL.revokeObjectURL(photo),
+          { once: true },
+        );
+      window.print();
+    } catch (error) {
+      if (photo) URL.revokeObjectURL(photo);
+      throw error;
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
