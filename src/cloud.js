@@ -7,7 +7,10 @@ const {
 } = import.meta.env;
 export const localMode =
   new URLSearchParams(location.search).get("local") === "1";
-export const cloud = !localMode && url && key ? createClient(url, key) : null;
+export const cloud =
+  !localMode && url && key
+    ? createClient(url, key, { global: { fetch: warehouseFetch } })
+    : null;
 export const useDisk = media === "yandex";
 export const hasIncompleteCloudConfig = Boolean(url) !== Boolean(key);
 export let profile;
@@ -15,6 +18,26 @@ let revision;
 let records;
 const uploaded = new WeakMap();
 const objectIds = new Map();
+
+async function warehouseFetch(input, options = {}) {
+  const address = input instanceof Request ? input.url : String(input);
+  const transfer =
+    address.includes("/storage/v1/object") ||
+    /[?&]action=(photo|backup)(?:&|$)/.test(address);
+  const timeout = AbortSignal.timeout(transfer ? 90000 : 25000);
+  const original =
+    options.signal ?? (input instanceof Request ? input.signal : null);
+  const signal = original ? AbortSignal.any([original, timeout]) : timeout;
+  try {
+    return await fetch(input, { ...options, signal });
+  } catch (error) {
+    if (timeout.aborted)
+      throw Error(
+        "Сервер не ответил вовремя. Проверьте подключение и повторите попытку.",
+      );
+    throw error;
+  }
+}
 
 export function emailFor(login) {
   const identifier = login.trim().toLowerCase();
@@ -44,7 +67,7 @@ export async function edge(
   const endpoint = new URL(url + "/functions/v1/warehouse");
   endpoint.searchParams.set("action", action);
   if (id) endpoint.searchParams.set("key", id);
-  const result = await fetch(endpoint, {
+  const result = await warehouseFetch(endpoint, {
     method,
     body,
     headers: {

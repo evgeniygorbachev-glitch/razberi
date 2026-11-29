@@ -452,3 +452,24 @@ test("категории видны в каталоге и сохраняютс�
   await page.getByRole("button", { name: "Все запчасти", exact: true }).click();
   await expect(page.locator(".card")).toHaveCount(2);
 });
+
+test("ошибка фотографии видна в открытой форме карточки", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#add").click();
+  await page.getByLabel("Название *", { exact: true }).fill("Карточка с фото");
+  await page.locator("#photos-input").setInputFiles({
+    name: "damaged.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("damaged"),
+  });
+  await expect(page.locator("#editor [role=alert]")).toContainText(
+    "Не удалось открыть фотографии",
+  );
+  const save = page.getByRole("button", {
+    name: "Сохранить деталь",
+    exact: true,
+  });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.locator(".card h3")).toHaveText("Карточка с фото");
+});

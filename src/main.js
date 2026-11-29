@@ -344,38 +344,43 @@ export function mountWarehouse() {
     photoDraft = p ? [...p.photos] : [];
     $("#detail").close();
     $("#editor").innerHTML =
-      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}<label>Категория запчасти<select name="category"><option value="">Без категории</option>${categoryOptions(p?.category)}</select></label>${field("Цена, ₽", "price", p?.price || (cloud ? "" : 0), "number", cloud && !!p && reviewStatus(p) === "approved")}${cloud && p && reviewStatus(p) === "approved" ? '<p class="hint wide">Согласованную цену можно снизить через заявку в карточке детали.</p>' : ""}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button>${p ? '<button class="primary" type="submit">Сохранить деталь</button><button type="submit" id="save-print">Сохранить и печатать этикетку</button>' : '<button class="primary" type="submit" id="save-print">Сохранить и печатать этикетку</button><button type="submit">Сохранить деталь</button>'}</div></form>`;
+      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}<label>Категория запчасти<select name="category"><option value="">Без категории</option>${categoryOptions(p?.category)}</select></label>${field("Цена, ₽", "price", p?.price || (cloud ? "" : 0), "number", cloud && !!p && reviewStatus(p) === "approved")}${cloud && p && reviewStatus(p) === "approved" ? '<p class="hint wide">Согласованную цену можно снизить через заявку в карточке детали.</p>' : ""}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div><p data-save-status role="status"></p><p data-save-error class="form-error" role="alert"></p></div><div class="dialog-actions"><button type="button" data-close>Отмена</button>${p ? '<button class="primary" type="submit">Сохранить деталь</button><button type="submit" id="save-print">Сохранить и печатать этикетку</button>' : '<button class="primary" type="submit" id="save-print">Сохранить и печатать этикетку</button><button type="submit">Сохранить деталь</button>'}</div></form>`;
     $("#editor")
       .querySelectorAll("[data-close]")
       .forEach((b) => (b.onclick = () => $("#editor").close()));
-    $("#photos-input").onchange = (e) =>
-      guarded(async () => {
-        const input = e.target,
-          files = [...input.files];
-        input.disabled = true;
-        $("#part-form")
-          .querySelectorAll("[type=submit]")
-          .forEach((b) => (b.disabled = true));
-        try {
-          for (const f of files) {
-            if (
-              !["image/jpeg", "image/png", "image/webp"].includes(f.type) ||
-              f.size > 15 * 1024 * 1024
-            )
-              throw Error("Нужны JPEG, PNG или WebP размером до 15 МБ");
-            const bitmap = await createImageBitmap(f);
-            bitmap.close();
-            photoDraft.push({ name: f.name, blob: f });
-          }
-          preview();
-        } finally {
-          input.disabled = false;
-          $("#part-form")
-            .querySelectorAll("[type=submit]")
-            .forEach((b) => (b.disabled = false));
-          input.value = "";
+    $("#photos-input").onchange = async (event) => {
+      const input = event.target;
+      const buttons = form.querySelectorAll("[type=submit]");
+      const photos = [];
+      input.disabled = true;
+      buttons.forEach((button) => (button.disabled = true));
+      saveError.textContent = "";
+      saveStatus.textContent = "Подготавливаем фотографии…";
+      try {
+        for (const file of input.files) {
+          if (
+            !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+            file.size > 15 * 1024 * 1024
+          )
+            throw Error("Нужны JPEG, PNG или WebP размером до 15 МБ.");
+          const bitmap = await createImageBitmap(file);
+          bitmap.close();
+          photos.push({ name: file.name, blob: file });
         }
-      });
+        if (form.isConnected && editor.open) {
+          photoDraft.push(...photos);
+          preview();
+        }
+      } catch {
+        saveError.textContent =
+          "Не удалось открыть фотографии. Проверьте формат JPEG, PNG или WebP и размер до 15 МБ.";
+      } finally {
+        input.disabled = false;
+        buttons.forEach((button) => (button.disabled = false));
+        saveStatus.textContent = "";
+        input.value = "";
+      }
+    };
     $("#generate").onclick = () => {
       const f = $("#part-form"),
         d = new FormData(f);
@@ -395,51 +400,68 @@ export function mountWarehouse() {
         .filter(Boolean)
         .join("\n");
     };
-    $("#part-form").onsubmit = (e) => {
-      e.preventDefault();
-      guarded(async () => {
-        const d = Object.fromEntries(new FormData(e.target)),
-          button = e.submitter,
-          print = button?.id === "save-print";
-        const id =
-          p?.id || "P-" + crypto.randomUUID().slice(0, 8).toUpperCase();
-        d.name = d.name.trim();
-        if (!d.name) throw Error("Укажите название");
-        d.price = Number(d.price);
-        if (!Number.isFinite(d.price) || d.price < 0)
-          throw Error("Некорректная цена");
-        if (d.status === "Продана" && !p?.sale && p?.status !== "Продана")
-          throw Error(
-            "Для продажи используйте кнопку «Продать деталь» в карточке",
-          );
-        if (p?.sale && d.status !== "Продана")
-          throw Error("Сначала отмените продажу в карточке");
-        const donor = donors.find((x) => x.id === d.donorId);
-        if (donor) d.donor = donor.name;
-        const submitButtons = [...e.target.querySelectorAll("[type=submit]")];
-        submitButtons.forEach((b) => (b.disabled = true));
-        try {
-          await write([
-            {
-              ...d,
-              sale: p?.sale || null,
-              id,
-              createdAt: p?.createdAt || Date.now(),
-              updatedAt: Date.now(),
-              photos: photoDraft,
-              priceCheckedAt:
-                p?.price === d.price ? p.priceCheckedAt || null : null,
-            },
-          ]);
-          parts = await all();
-          $("#editor").close();
-          render();
-          notify("Деталь сохранена");
-          if (print) openLabel(parts.find((part) => part.id === id));
-        } finally {
-          submitButtons.forEach((b) => (b.disabled = false));
-        }
-      });
+    const form = $("#part-form");
+    const editor = $("#editor");
+    const saveStatus = form.querySelector("[data-save-status]");
+    const saveError = form.querySelector("[data-save-error]");
+    const id = p?.id || "P-" + crypto.randomUUID().slice(0, 8).toUpperCase();
+    const createdAt = p?.createdAt || Date.now();
+    let saving = false;
+    editor.oncancel = (event) => {
+      if (saving) event.preventDefault();
+    };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (saving || $("#photos-input").disabled) return;
+      const fields = Object.fromEntries(new FormData(form));
+      const print = event.submitter?.id === "save-print";
+      const controls = form.querySelectorAll(
+        "[type=submit], [data-close], #photos-input",
+      );
+      saveError.textContent = "";
+      saving = true;
+      controls.forEach((control) => (control.disabled = true));
+      try {
+        fields.name = fields.name.trim();
+        if (!fields.name) throw Error("Укажите название.");
+        fields.price = Number(fields.price);
+        if (!Number.isFinite(fields.price) || fields.price < 0)
+          throw Error("Укажите корректную цену.");
+        if (fields.status === "Продана" && !p?.sale && p?.status !== "Продана")
+          throw Error("Для смены статуса нажмите «Продать деталь» в карточке.");
+        if (p?.sale && fields.status !== "Продана")
+          throw Error("Сначала отмените продажу в карточке.");
+        const donor = donors.find((item) => item.id === fields.donorId);
+        if (donor) fields.donor = donor.name;
+        saveStatus.textContent =
+          cloud && photoDraft.length
+            ? "Сохраняем карточку и фотографии в общем складе…"
+            : "Сохраняем карточку…";
+        await write([
+          {
+            ...fields,
+            sale: p?.sale || null,
+            id,
+            createdAt,
+            updatedAt: Date.now(),
+            photos: photoDraft,
+            priceCheckedAt:
+              p?.price === fields.price ? p.priceCheckedAt || null : null,
+          },
+        ]);
+        parts = await all();
+        editor.close();
+        render();
+        notify("Деталь сохранена");
+        if (print) openLabel(parts.find((part) => part.id === id));
+      } catch (error) {
+        saveError.textContent =
+          error.message || "Не удалось сохранить карточку.";
+      } finally {
+        saveStatus.textContent = "";
+        saving = false;
+        controls.forEach((control) => (control.disabled = false));
+      }
     };
     preview();
     $("#editor").showModal();

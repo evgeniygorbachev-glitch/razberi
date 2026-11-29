@@ -29,6 +29,7 @@ export function openAvito({ parts, userId, isAdmin }) {
   dialog.innerHTML = `<div class="dialog-head"><h2 id="avito-title">Авито</h2>
     <button type="button" data-close aria-label="Закрыть">✕</button></div>
     <div class="dialog-body">
+      <p class="hint">Выберите одну деталь, чтобы подготовить текст объявления для ручной публикации на Авито.</p>
       ${
         isAdmin
           ? `<div class="tools"><button type="button" id="avito-connect">Проверить подключение</button><a href="https://www.avito.ru/autoload/settings" target="_blank" rel="noopener noreferrer">Настройки Авито</a></div><p role="status" id="avito-connection"></p>
@@ -48,7 +49,8 @@ export function openAvito({ parts, userId, isAdmin }) {
       <p class="hint">Статусы из Авито ищутся по складскому номеру, если он указан в файле автозагрузки как ID объявления.</p>
     </div>
     <div class="dialog-actions"><button type="button" data-close>Закрыть</button>
-      ${isAdmin ? '<button type="button" class="primary" id="avito-status" disabled>Проверить статусы отмеченных</button>' : ""}
+      ${isAdmin ? '<button type="button" id="avito-status" disabled>Проверить статусы отмеченных</button>' : ""}
+      <button type="button" class="primary" id="avito-prepare" disabled>Подготовить объявление</button>
     </div>`;
   document.body.append(dialog);
   const list = dialog.querySelector(".avito-parts");
@@ -57,6 +59,7 @@ export function openAvito({ parts, userId, isAdmin }) {
   const count = dialog.querySelector("#avito-count");
   const report = dialog.querySelector("#avito-report");
   const statusButton = dialog.querySelector("#avito-status");
+  const prepare = dialog.querySelector("#avito-prepare");
   const connectButton = dialog.querySelector("#avito-connect");
   const connection = dialog.querySelector("#avito-connection");
   if (isAdmin) setupCategories(dialog.querySelector("#avito-categories"));
@@ -85,6 +88,7 @@ export function openAvito({ parts, userId, isAdmin }) {
     if (matching.length > 100)
       count.textContent += " Для остальных уточните поиск.";
     if (statusButton) statusButton.disabled = busy || !selected.size;
+    prepare.disabled = busy || selected.size !== 1;
     list.replaceChildren();
     for (const part of matching.slice(0, 100)) {
       const row = document.createElement("li");
@@ -193,10 +197,68 @@ export function openAvito({ parts, userId, isAdmin }) {
   dialog.querySelectorAll("[data-close]").forEach((button) => {
     button.onclick = () => dialog.close();
   });
+  prepare.onclick = () => {
+    const part = parts.find((item) => selected.has(item.id));
+    if (part) showListingDraft(part);
+  };
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   search.oninput = selectedOnly.onchange = render;
   render();
   dialog.showModal();
+}
+
+function showListingDraft(part) {
+  const draft = document.createElement("dialog");
+  draft.className = "avito-dialog";
+  draft.setAttribute("aria-labelledby", "avito-draft-title");
+  draft.innerHTML = `<div class="dialog-head"><h2 id="avito-draft-title">Черновик объявления</h2>
+    <button type="button" data-close aria-label="Закрыть">✕</button></div>
+    <div class="dialog-body">
+      <p class="hint">Скопируйте текст и перенесите данные и фотографии в объявление на Авито.</p>
+      <p data-readiness></p>
+      <label>Текст объявления<textarea rows="9"></textarea></label>
+      <p role="status"></p>
+    </div>
+    <div class="dialog-actions"><button type="button" data-close>Назад</button>
+      <button type="button" class="primary" data-copy>Скопировать текст</button></div>`;
+  const missing = requiredDetails(part);
+  draft.querySelector("[data-readiness]").textContent = missing.length
+    ? "Перед публикацией проверьте карточку: " + missing.join(", ") + "."
+    : "Основные поля карточки заполнены.";
+  const text = draft.querySelector("textarea");
+  text.value = [
+    part.name,
+    part.price > 0 &&
+      reviewStatus(part) === "approved" &&
+      "Цена: " + part.price + " ₽",
+    part.description?.trim() ||
+      [
+        part.oem && "OEM: " + part.oem,
+        part.condition && "Состояние: " + part.condition,
+        part.fitment && "Применимость: " + part.fitment,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const status = draft.querySelector("[role=status]");
+  draft.querySelector("[data-copy]").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text.value);
+      status.textContent = "Текст скопирован.";
+    } catch {
+      text.focus();
+      text.select();
+      status.textContent = "Текст выделен для копирования.";
+    }
+  };
+  draft.querySelectorAll("[data-close]").forEach((button) => {
+    button.onclick = () => draft.close();
+  });
+  draft.addEventListener("close", () => draft.remove(), { once: true });
+  document.body.append(draft);
+  draft.showModal();
 }
 
 function setupCategories(section) {

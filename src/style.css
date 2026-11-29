@@ -1158,3 +1158,12 @@ dialog button:disabled {
 .avito-parts li > span {
   padding-inline-start: 24px;
 }
+
+.form-error {
+  color: #a42c23;
+}
+
+.form-error:empty,
+[data-save-status]:empty {
+  display: none;
+}
