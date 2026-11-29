@@ -618,19 +618,6 @@ label textarea {
 .login form label {
   margin-bottom: 15px;
 }
-.admin-user {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-}
-.admin-user strong {
-  flex: 1 1 130px;
-  align-self: center;
-  overflow-wrap: anywhere;
-}
 
 #scanner-video {
   width: 100%;

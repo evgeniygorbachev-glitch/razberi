@@ -1,6 +1,6 @@
 import { cloud, profile, edge, useDisk, localMode } from "./cloud.js";
 import { readPartsTable } from "./parts-import.js";
-import { openAdmin } from "./admin.js";
+import { mountAccount } from "./admin.js";
 import QRCode from "qrcode";
 import JSZip from "jszip";
 import { all, write, remove, restoreCatalog, addParts } from "./db.js";
@@ -62,17 +62,22 @@ function download(blob, name) {
 }
 export function mountWarehouse() {
   $("#app").innerHTML =
-    `<header><div class="brand"><span class="logo">Р</span>разбери</div><span class="local">${cloud ? "Общий склад" : "Ваш локальный склад"}</span></header><main><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>${cloud ? "Общая база склада" : "База хранится только в этом браузере."}</b><br>${cloud ? "Сотрудники видят общие карточки, продажи и остатки. Нажмите «Обновить склад», чтобы загрузить последние правки." : "Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера."}</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><button id="scan-qr">Найти по QR</button><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools">${localMode ? '<a class="button" href="./">Перейти в общий склад</a>' : ""}${cloud ? `<button id="cloud-refresh">Обновить склад</button>${profile.role === "admin" ? `<button id="admin">Админ-панель</button>${useDisk ? '<button id="disk-backup">Копия на Яндекс Диск</button>' : ""}` : ""}<button id="cloud-logout">Выйти</button>` : ""}<button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="import-csv">Импорт Excel / CSV</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.5 · ${cloud ? "Данные доступны участникам склада после входа." : "Фото и данные остаются в этом браузере."} Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
+    `<header><div class="brand"><span class="logo">Р</span>разбери</div><div class="warehouse-header-actions"><span class="local">${cloud ? "Общий склад" : "Ваш локальный склад"}</span>${cloud ? '<button type="button" id="account-trigger" aria-controls="account">Личный кабинет</button>' : ""}</div></header><main id="warehouse-main"><div class="heading"><div><h1>Запчасти на складе</h1><p class="muted">Каждая деталь — на своём месте.</p></div><button class="primary" id="add">＋ Добавить запчасть</button></div><div class="stats" id="stats"></div><div class="notice"><span><b>${cloud ? "Общая база склада" : "База хранится только в этом браузере."}</b><br>${cloud ? "Сотрудники видят общие карточки, продажи и остатки. Нажмите «Обновить склад», чтобы загрузить последние правки." : "Сохраняйте копию с фотографиями на Диск, чтобы не потерять склад при очистке браузера."}</span><button id="backup">Скачать резервную копию</button></div><div class="toolbar"><input class="search" id="search" aria-label="Поиск запчастей" placeholder="Название, OEM, кросс-номер или полка"><button id="scan-qr">Найти по QR</button><select id="status" aria-label="Статус"><option value="">Все статусы</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select><select id="price-check" aria-label="Проверка цены"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select><select id="sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></div><div class="tools">${localMode ? '<a class="button" href="./">Перейти в общий склад</a>' : ""}${cloud ? `<button id="cloud-refresh">Обновить склад</button>${profile.role === "admin" ? `${useDisk ? '<button id="disk-backup">Копия на Яндекс Диск</button>' : ""}` : ""}` : ""}<button id="all-parts">Все запчасти</button><button id="donors">Доноры и окупаемость</button><button id="restore">Восстановить из копии</button><button id="import-csv">Импорт Excel / CSV</button><button id="csv">Экспорт таблицы</button><span class="hint backup-date" id="backup-date"></span></div><p id="count" class="muted"></p><div id="grid" class="grid"></div><p class="footer">Разбери · версия 0.5 · ${cloud ? "Данные доступны участникам склада после входа." : "Фото и данные остаются в этом браузере."} Экспорт таблицы не является готовой автозагрузкой Авито.</p></main><dialog id="editor"></dialog><dialog id="detail"></dialog><input type="file" id="restore-file" accept=".zip" hidden><div id="print-area"></div>`;
   document.body.append($("#print-area"));
   if (cloud) {
     $("#cloud-refresh").onclick = () => location.reload();
-    $("#cloud-logout").onclick = () =>
-      guarded(async () => {
+    mountAccount({
+      warehouse: $("#warehouse-main"),
+      trigger: $("#account-trigger"),
+      logout: async () => {
         const { error } = await cloud.auth.signOut({ scope: "local" });
         if (error) throw error;
+        const home = new URL(location.href);
+        home.hash = "";
+        history.replaceState(history.state, "", home);
         location.reload();
-      });
-    $("#admin")?.addEventListener("click", () => guarded(openAdmin));
+      },
+    });
     if (profile.role !== "admin") $("#restore").hidden = true;
   }
   function render() {
