@@ -631,3 +631,14 @@ label textarea {
   align-self: center;
   overflow-wrap: anywhere;
 }
+
+#scanner-video {
+  width: 100%;
+  max-height: min(50vh, 480px);
+  margin-bottom: 12px;
+  background: #233047;
+  border-radius: 8px;
+}
+.scanner-file {
+  margin-top: 16px;
+}

@@ -192,3 +192,79 @@ test("донор, проверка цены, продажа, доходност�
   );
   await expect(page.locator("#detail")).toContainText("Дром");
 });
+
+test("CSV imports valid parts, skips duplicate stock codes and leaves invalid batches untouched", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("#import-csv").click();
+  const file = page.getByLabel("Файл CSV");
+  const csv = (text) => ({
+    name: "parts.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(text),
+  });
+  await file.setInputFiles(
+    csv("Артикул;Название;Цена;Место\nP-CSV123;Чужая строка;пять;A2"),
+  );
+  await expect(page.locator("#csv-import [role=status]")).toContainText(
+    "укажите корректную цену",
+  );
+  await expect(page.locator("#confirm-import")).toBeDisabled();
+  const source =
+    '\uFEFFАртикул;Название;Цена;Место\r\nP-CSV123;"Фара; левая";"123,50";Б-2';
+  await file.setInputFiles(csv(source));
+  await expect(page.locator("#csv-preview")).toContainText("Фара; левая");
+  await page.locator("#confirm-import").click();
+  await expect(page.locator(".card")).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator(".card")).toContainText("Фара; левая");
+  await page.locator("#import-csv").click();
+  await file.setInputFiles(csv(source));
+  await expect(page.locator("#csv-import [role=status]")).toContainText(
+    "Совпадающих артикулов: 1",
+  );
+  await expect(page.locator("#confirm-import")).toBeDisabled();
+});
+
+test("QR file and camera open the exact card and stop the camera", async ({
+  page,
+}) => {
+  const { default: QRCode } = await import("qrcode");
+  await page.goto("/");
+  await page.locator("#add").click();
+  await page.getByLabel("Название *", { exact: true }).fill("Фонарь для QR");
+  await page.getByRole("button", { name: "Сохранить деталь" }).click();
+  await expect(page.locator(".card")).toHaveCount(1);
+  const id = await page.locator(".card").getAttribute("data-id");
+  const buffer = await QRCode.toBuffer(id, { width: 320 });
+  await page.locator("#scan-qr").click();
+  await page
+    .locator("#scanner input")
+    .setInputFiles({ name: "label.png", mimeType: "image/png", buffer });
+  await expect(page.locator("#detail")).toContainText("Фонарь для QR");
+  await page.locator("#close-detail").click();
+  await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + png;
+    await image.decode();
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 320;
+      const ctx = canvas.getContext("2d");
+      const fake = canvas.captureStream(12);
+      const timer = setInterval(() => {
+        ctx.drawImage(image, 0, 0);
+        if (fake.getTracks()[0].readyState === "ended") clearInterval(timer);
+      }, 80);
+      window.testQrTrack = fake.getTracks()[0];
+      return fake;
+    };
+  }, buffer.toString("base64"));
+  await page.locator("#scan-qr").click();
+  await page.locator("#camera-start").click();
+  await expect(page.locator("#detail")).toContainText("Фонарь для QR");
+  await expect
+    .poll(() => page.evaluate(() => window.testQrTrack?.readyState))
+    .toBe("ended");
+});

@@ -67,3 +67,23 @@ export async function restoreCatalog(parts, donors) {
     tx.onabort = () => reject(tx.error);
   });
 }
+
+export async function addParts(parts) {
+  if (cloud) return cloudWrite(parts, "parts");
+  const db = await ready;
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("parts", "readwrite");
+    const store = transaction.objectStore("parts");
+    for (const part of parts) store.add(part);
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => {
+      if (transaction.error?.name === "ConstraintError") {
+        reject(
+          Error(
+            "Появился совпадающий артикул. Закройте импорт и выберите файл заново.",
+          ),
+        );
+      } else reject(transaction.error);
+    };
+  });
+}
