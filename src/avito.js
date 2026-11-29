@@ -46,7 +46,7 @@ export function openAvito({ parts, userId, isAdmin }) {
         <p role="status">Загрузите актуальные разделы из Авито.</p>
         <div data-category-levels></div>
         <p class="hint" data-category-path hidden></p>
-        <ul data-category-fields hidden></ul>
+        <div data-category-fields class="form-grid" hidden></div>
       </details>`
           : '<p class="hint">Категории объявлений Авито может загрузить администратор.</p>'
       }
@@ -58,7 +58,7 @@ export function openAvito({ parts, userId, isAdmin }) {
       <p class="hint">Статусы из Авито ищутся по складскому номеру, если он указан в файле автозагрузки как ID объявления.</p>
     </div>
     <div class="dialog-actions"><button type="button" data-close>Закрыть</button>
-      ${isAdmin ? '<button type="button" id="avito-status" disabled>Проверить статусы отмеченных</button>' : ""}
+      ${isAdmin ? '<button type="button" id="avito-status" disabled>Проверить статусы отмеченных</button><button type="button" id="avito-feed" disabled>Добавить в источник</button>' : ""}
       <button type="button" class="primary" id="avito-prepare" disabled>Подготовить объявление</button>
     </div>`;
   document.body.append(dialog);
@@ -71,7 +71,8 @@ export function openAvito({ parts, userId, isAdmin }) {
   const prepare = dialog.querySelector("#avito-prepare");
   const connectButton = dialog.querySelector("#avito-connect");
   const connection = dialog.querySelector("#avito-connection");
-  if (isAdmin) setupCategories(dialog.querySelector("#avito-categories"));
+  const feedButton = dialog.querySelector("#avito-feed");
+  let category = null;
   const selectionKey = "razberi-avito-selection:" + userId;
   const selected = new Set();
   try {
@@ -83,6 +84,20 @@ export function openAvito({ parts, userId, isAdmin }) {
   }
   const results = new Map();
   let busy = false;
+  if (isAdmin)
+    setupCategories(
+      dialog.querySelector("#avito-categories"),
+      (nextCategory) => {
+        category = nextCategory;
+        updateActions();
+      },
+    );
+
+  function updateActions() {
+    if (statusButton) statusButton.disabled = busy || !selected.size;
+    if (feedButton) feedButton.disabled = busy || !selected.size || !category;
+    prepare.disabled = busy || selected.size !== 1;
+  }
 
   function render() {
     const query = search.value.trim().toLowerCase();
@@ -96,8 +111,7 @@ export function openAvito({ parts, userId, isAdmin }) {
     count.textContent = `Отмечено ${selected.size} из 20. Найдено ${matching.length}.`;
     if (matching.length > 100)
       count.textContent += " Для остальных уточните поиск.";
-    if (statusButton) statusButton.disabled = busy || !selected.size;
-    prepare.disabled = busy || selected.size !== 1;
+    updateActions();
     list.replaceChildren();
     for (const part of matching.slice(0, 100)) {
       const row = document.createElement("li");
@@ -199,6 +213,37 @@ export function openAvito({ parts, userId, isAdmin }) {
         statusButton.focus();
       }
     };
+  if (feedButton)
+    feedButton.onclick = async () => {
+      if (!category || !selected.size || busy) return;
+      const ids = [...selected];
+      const values = {};
+      for (const field of dialog.querySelectorAll("[data-avito-field]")) {
+        if (!field.reportValidity()) return;
+        values[field.name] = field.value.trim();
+      }
+      if (
+        !confirm(
+          "Обновить XML-источник «Разбери»? При включённом расписании Авито обработает обновлённый файл автоматически.",
+        )
+      )
+        return;
+      busy = true;
+      render();
+      report.textContent = "Формируем источник и ссылки на фотографии…";
+      try {
+        const response = await edge("avito-prepare-feed", {
+          body: JSON.stringify({ ids, category, values }),
+        });
+        const { added, total } = await response.json();
+        report.textContent = `Подготовлено деталей: ${added}. Всего в источнике: ${total}. Запуск доступен в «Интеграции → Авито».`;
+      } catch (error) {
+        report.textContent = error.message;
+      } finally {
+        busy = false;
+        render();
+      }
+    };
   dialog.querySelectorAll("[data-close]").forEach((button) => {
     button.onclick = () => dialog.close();
   });
@@ -285,7 +330,7 @@ function categoryTree(categories) {
   return root;
 }
 
-function setupCategories(section) {
+function setupCategories(section, onCategory) {
   const button = section.querySelector("[data-category-sync]");
   const levels = section.querySelector("[data-category-levels]");
   const path = section.querySelector("[data-category-path]");
@@ -295,6 +340,7 @@ function setupCategories(section) {
 
   function clearFields() {
     selection++;
+    onCategory(null);
     list.hidden = true;
     list.replaceChildren();
     path.hidden = true;
@@ -371,14 +417,32 @@ function setupCategories(section) {
       ).json();
       if (current !== selection) return;
       for (const field of fields) {
-        const item = document.createElement("li");
-        item.textContent = `${field.label} (${field.tag})${field.conditional ? " · зависит от других полей" : ""}`;
-        list.append(item);
+        if (field.automatic) continue;
+        const label = document.createElement("label");
+        label.textContent =
+          field.label + (field.conditional ? " (по условиям Авито)" : "");
+        const input = document.createElement("input");
+        input.name = field.tag;
+        input.dataset.avitoField = "";
+        input.required = !field.conditional;
+        input.maxLength = 800;
+        input.value = field.suggested || "";
+        if (field.choices?.length) {
+          const options = document.createElement("datalist");
+          options.id = "avito-values-" + field.tag;
+          for (const choice of field.choices)
+            options.append(new Option(choice, choice));
+          input.setAttribute("list", options.id);
+          label.append(options);
+        }
+        label.append(input);
+        list.append(label);
       }
-      list.hidden = !fields.length;
-      status.textContent = fields.length
-        ? "Обязательные и условно обязательные поля XML."
-        : "Авито не вернул обязательных полей XML для этого раздела.";
+      list.hidden = !list.childElementCount;
+      status.textContent = list.childElementCount
+        ? "Заполните поля для отмеченных деталей."
+        : "Поля объявления будут заполнены из карточки.";
+      onCategory(id);
     } catch (error) {
       if (current === selection) status.textContent = error.message;
     }

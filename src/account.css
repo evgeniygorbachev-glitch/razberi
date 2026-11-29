@@ -539,3 +539,39 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+
+.avito-setup {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+}
+
+.avito-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.avito-toggle input {
+  width: auto;
+  margin: 0;
+  flex: none;
+}
+
+.avito-period {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 0 0 14px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.avito-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.avito-period button {
+  margin-top: 10px;
+}
