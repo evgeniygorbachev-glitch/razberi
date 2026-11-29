@@ -521,3 +521,21 @@
     grid-column: 1 / -1;
   }
 }
+
+.account-integration {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  margin-block: 14px;
+}
+
+.account-integration h2 {
+  margin: 0 0 8px;
+}
+
+.account-integration form {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}

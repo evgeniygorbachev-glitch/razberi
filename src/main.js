@@ -207,6 +207,7 @@ export function mountWarehouse() {
       $("#account-title"),
       $("#account-users-title"),
       $("#account-prices-title"),
+      $("#account-integrations-title"),
     ].find((title) => title && !title.closest("[hidden]"));
     (visibleTitle || $("#warehouse-main")).focus();
   };

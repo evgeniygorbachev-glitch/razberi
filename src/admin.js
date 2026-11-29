@@ -1,5 +1,6 @@
 import { changeOwnPassword, edge, profile, rpc } from "./cloud.js";
 import { mountPriceInbox } from "./price-review.js";
+import { integrationsMarkup, setupAvitoSettings } from "./integrations.js";
 import "./account.css";
 
 const roles = { admin: "Администратор", staff: "Сотрудник" };
@@ -39,6 +40,7 @@ export function mountAccount({
         <a href="#account" id="account-profile-link">${icon("profile")} Профиль</a>
         ${isAdmin ? `<a href="#account/users" id="account-users-link">${icon("users")} Пользователи</a>` : ""}
         <a href="#account/prices" id="account-prices-link">${icon("shield")} ${isAdmin ? "Согласование цен" : "Мои заявки"}</a>
+        <a href="#account/integrations" id="account-integrations-link">${icon("plus")} Интеграции</a>
         <a href="#" id="account-back">${icon("warehouse")} К складу</a>
       </nav>
       <div class="account-sidebar-bottom">
@@ -61,17 +63,8 @@ export function mountAccount({
         <section class="account-permissions account-security">
           ${icon("shield")}<div><h2>Безопасность</h2><button type="button" id="change-password">Сменить пароль</button></div>
         </section>
-        <section class="account-permissions">
-          ${icon("plus")}<div><h2>Telegram</h2><p>Подключите бота, чтобы заводить детали с телефона.</p>
-          <details id="telegram-connection"><summary>Настроить подключение</summary>
-            <p role="status"></p>
-            <div class="tools"><button type="button" data-code hidden>Получить код</button>
-            <button type="button" data-disconnect hidden>Отвязать Telegram</button></div>
-            <label hidden>Команда для бота<input type="text" readonly spellcheck="false"></label>
-            <p class="hint" data-instructions hidden>Скопируйте команду и отправьте её боту склада в личном чате. Код действует 10 минут.</p>
-          </details></div>
-        </section>
       </section>
+      ${integrationsMarkup(isAdmin)}
       <section id="account-prices" aria-labelledby="account-prices-title" hidden></section>
       ${isAdmin ? usersMarkup() : ""}
       <p id="account-feedback" role="status"></p>
@@ -97,6 +90,8 @@ export function mountAccount({
   panel.querySelector("#change-password").onclick = () =>
     showPasswordDialog(feedback);
   setupTelegram(panel.querySelector("#telegram-connection"));
+  const integrations = panel.querySelector("#account-integrations");
+  const closeAvitoSettings = isAdmin ? setupAvitoSettings(integrations) : null;
   const users = isAdmin ? setupUsers(panel) : null;
   const pricePanel = panel.querySelector("#account-prices");
   const renderPrices = mountPriceInbox(pricePanel, {
@@ -111,8 +106,14 @@ export function mountAccount({
     const wasOpen = !panel.hidden;
     const usersRequested = location.hash === "#account/users";
     const pricesRequested = location.hash === "#account/prices";
+    const integrationsRequested = location.hash === "#account/integrations";
     const accountOpen =
-      location.hash === "#account" || usersRequested || pricesRequested;
+      location.hash === "#account" ||
+      usersRequested ||
+      pricesRequested ||
+      integrationsRequested;
+    integrations.hidden = !integrationsRequested;
+    if (!integrationsRequested) closeAvitoSettings?.();
     const showUsers = accountOpen && usersRequested && isAdmin;
     warehouse.hidden = accountOpen;
     panel.hidden = !accountOpen;
@@ -122,13 +123,17 @@ export function mountAccount({
       return;
     }
     panel.querySelector("#account-profile").hidden =
-      showUsers || pricesRequested;
+      showUsers || pricesRequested || integrationsRequested;
     pricePanel.hidden = !pricesRequested;
     setCurrent(
       panel.querySelector("#account-profile-link"),
-      !showUsers && !pricesRequested,
+      !showUsers && !pricesRequested && !integrationsRequested,
     );
     setCurrent(panel.querySelector("#account-prices-link"), pricesRequested);
+    setCurrent(
+      panel.querySelector("#account-integrations-link"),
+      integrationsRequested,
+    );
     if (pricesRequested) renderPrices();
     if (isAdmin) {
       panel.querySelector("#account-users").hidden = !showUsers;
@@ -140,7 +145,9 @@ export function mountAccount({
         ? "#account-users-title"
         : pricesRequested
           ? "#account-prices-title"
-          : "#account-title",
+          : integrationsRequested
+            ? "#account-integrations-title"
+            : "#account-title",
     );
     title.focus({ preventScroll: true });
     window.scrollTo(0, 0);
