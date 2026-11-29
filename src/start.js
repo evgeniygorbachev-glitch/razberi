@@ -9,6 +9,14 @@ import {
 } from "./cloud.js";
 
 const root = document.querySelector("#app");
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker
+    .register(new URL("./sw.js", document.baseURI))
+    .catch((error) =>
+      console.warn("Не удалось подготовить работу без интернета.", error),
+    );
+}
+
 async function start() {
   if (hasIncompleteCloudConfig && !localMode) {
     root.textContent = "Настройки общего склада заполнены не полностью.";
@@ -16,6 +24,12 @@ async function start() {
   }
   if (!cloud) {
     await import("./main.js");
+    return;
+  }
+  if (!navigator.onLine) {
+    login(
+      "Для входа в общий склад нужен интернет. Локальную базу можно открыть по ссылке ниже.",
+    );
     return;
   }
   const {
@@ -45,6 +59,10 @@ function login(message = "") {
   alert.textContent = message;
   form.onsubmit = async (event) => {
     event.preventDefault();
+    if (!navigator.onLine) {
+      alert.textContent = "Подключитесь к интернету для входа в общий склад.";
+      return;
+    }
     const fields = new FormData(form);
     const button = event.submitter;
     button.disabled = true;
