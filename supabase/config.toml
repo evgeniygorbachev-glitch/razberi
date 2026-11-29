@@ -6,3 +6,6 @@ minimum_password_length = 8
 
 [functions.warehouse]
 verify_jwt = false
+
+[functions.telegram-intake]
+verify_jwt = false

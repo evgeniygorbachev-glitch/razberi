@@ -799,6 +799,11 @@ export function mountWarehouse() {
     parts = await all();
     donors = await all("donors");
     render();
+    const partId = new URLSearchParams(location.search).get("part");
+    if (cloud && partId && !location.hash.startsWith("#account")) {
+      if (parts.some((part) => part.id === partId)) show(partId);
+      else notify("Эта деталь не найдена на складе.");
+    }
   });
 
   const labelDialog = document.createElement("dialog");

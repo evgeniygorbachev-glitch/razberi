@@ -61,6 +61,16 @@ export function mountAccount({
         <section class="account-permissions account-security">
           ${icon("shield")}<div><h2>Безопасность</h2><button type="button" id="change-password">Сменить пароль</button></div>
         </section>
+        <section class="account-permissions">
+          ${icon("plus")}<div><h2>Telegram</h2><p>Подключите бота, чтобы заводить детали с телефона.</p>
+          <details id="telegram-connection"><summary>Настроить подключение</summary>
+            <p role="status"></p>
+            <div class="tools"><button type="button" data-code hidden>Получить код</button>
+            <button type="button" data-disconnect hidden>Отвязать Telegram</button></div>
+            <label hidden>Команда для бота<input type="text" readonly spellcheck="false"></label>
+            <p class="hint" data-instructions hidden>Скопируйте команду и отправьте её боту склада в личном чате. Код действует 10 минут.</p>
+          </details></div>
+        </section>
       </section>
       <section id="account-prices" aria-labelledby="account-prices-title" hidden></section>
       ${isAdmin ? usersMarkup() : ""}
@@ -86,6 +96,7 @@ export function mountAccount({
   };
   panel.querySelector("#change-password").onclick = () =>
     showPasswordDialog(feedback);
+  setupTelegram(panel.querySelector("#telegram-connection"));
   const users = isAdmin ? setupUsers(panel) : null;
   const pricePanel = panel.querySelector("#account-prices");
   const renderPrices = mountPriceInbox(pricePanel, {
@@ -142,6 +153,54 @@ export function mountAccount({
   renderRoute();
   return () => {
     if (!panel.hidden && !pricePanel.hidden) renderPrices();
+  };
+}
+
+function setupTelegram(connection) {
+  const status = connection.querySelector("[role=status]");
+  const issue = connection.querySelector("[data-code]");
+  const disconnect = connection.querySelector("[data-disconnect]");
+  const field = connection.querySelector("input");
+  const instructions = connection.querySelector("[data-instructions]");
+  let busy = false;
+
+  async function manage(action) {
+    if (busy) return;
+    busy = true;
+    issue.disabled = disconnect.disabled = true;
+    field.value = "";
+    field.closest("label").hidden = instructions.hidden = true;
+    status.textContent = "Проверяем подключение…";
+    try {
+      const { linked, code } = await rpc("warehouse_telegram_manage", {
+        action,
+      });
+      status.textContent = linked
+        ? "Telegram подключён."
+        : "Telegram пока не подключён.";
+      issue.hidden = linked;
+      disconnect.hidden = !linked;
+      if (code) {
+        field.value = "/link " + code;
+        field.closest("label").hidden = instructions.hidden = false;
+        field.focus();
+        field.select();
+      }
+    } catch {
+      status.textContent =
+        "Настройки Telegram недоступны. Попробуйте обновить страницу.";
+    } finally {
+      issue.disabled = disconnect.disabled = busy = false;
+    }
+  }
+
+  connection.ontoggle = () => {
+    if (connection.open) void manage("status");
+  };
+  issue.onclick = () => void manage("issue");
+  disconnect.onclick = () => {
+    if (confirm("Отвязать Telegram и удалить незавершённый черновик в боте?"))
+      void manage("disconnect");
   };
 }
 

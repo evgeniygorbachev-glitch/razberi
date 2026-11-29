@@ -13,3 +13,45 @@
 Склад загружает данные при входе и по кнопке «Обновить склад». Сохранение использует проверку версии: при параллельном изменении операция отклоняется. Скачивание ZIP доступно из приложения. Кнопка копирования на Диск принимает ZIP до 30 МБ, более крупный архив можно скачать и положить на Диск вручную. Просмотр каталога загружает оригиналы фотографий, поэтому время открытия зависит от объёма склада.
 
 Фотографии, уже загруженные в один провайдер, остаются там при смене настройки. Старые файлы сохраняются в закрытом хранилище после удаления карточек и при отклонении правки. Очистка хранилища требует отдельной проверки ссылок из базы.
+
+## Приёмка через Telegram
+
+1. Примените миграции до `20261129002000_telegram_intake.sql` включительно и разверните функцию `telegram-intake` с отключённой проверкой JWT на шлюзе. Функция проверяет заголовок Telegram с секретом вебхука.
+2. Создайте отдельного бота через [@BotFather](https://t.me/BotFather) командой `/newbot`. Добавьте полученный токен в секреты Edge Functions под именем `TELEGRAM_BOT_TOKEN`. Создайте независимый случайный секрет `TELEGRAM_WEBHOOK_SECRET`, используя буквы, цифры, дефис или подчёркивание. Токен и секрет хранятся в Supabase.
+3. Для рабочего проекта адрес вебхука — `https://swijxcbaxggcpwcueind.supabase.co/functions/v1/telegram-intake`. Вызовите метод Telegram `setWebhook` с этим URL, тем же `secret_token`, `allowed_updates: ["message"]` и `max_connections: 1`.
+
+   Для регистрации с локального терминала выполните команду ниже. Токен и секрет вводятся скрыто.
+
+   ```sh
+   python3 - <<'PY'
+   import getpass
+   import json
+   import urllib.error
+   import urllib.request
+
+   token = getpass.getpass("Токен Telegram: ").strip()
+   secret = getpass.getpass("Секрет вебхука: ").strip()
+   request = urllib.request.Request(
+       "https://api.telegram.org/bot" + token + "/setWebhook",
+       data=json.dumps({
+           "url": "https://swijxcbaxggcpwcueind.supabase.co/functions/v1/telegram-intake",
+           "secret_token": secret,
+           "allowed_updates": ["message"],
+           "max_connections": 1,
+       }).encode(),
+       headers={"Content-Type": "application/json"},
+   )
+   try:
+       with urllib.request.urlopen(request, timeout=15) as response:
+           if json.load(response).get("ok") is not True:
+               raise SystemExit("Telegram не зарегистрировал вебхук.")
+           print("Вебхук зарегистрирован.")
+   except urllib.error.HTTPError as error:
+       raise SystemExit(f"Telegram вернул HTTP {error.code}.")
+   except urllib.error.URLError:
+       raise SystemExit("Не удалось подключиться к Telegram.")
+   PY
+   ```
+
+4. В складе откройте «Личный кабинет → Telegram → Настроить подключение → Получить код». Отправьте команду боту в личном чате. Код одноразовый и действует 10 минут. Чтобы привязать другой аккаунт Telegram, сначала отвяжите текущий в профиле.
+5. Нажмите «Новая запчасть», добавьте от 1 до 6 фотографий, заполните поля и подтвердите сохранение. Фотографии бот хранит в закрытом бакете Supabase. Карточка доступна в веб-складе по ссылке после входа, цена больше нуля отправляется администратору на согласование. Применимость, кросс-номера и донор из учёта добавляются в веб-карточке.
