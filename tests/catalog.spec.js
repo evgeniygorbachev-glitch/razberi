@@ -395,3 +395,23 @@ test("keyboard reaches the catalog and resets a search without losing focus", as
     )
     .toBe(true);
 });
+
+test("the editor saves a new item before opening its QR label", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("#add").click();
+  await page
+    .getByLabel("Название *", { exact: true })
+    .fill("Запчасть для этикетки");
+  await page.getByLabel("OEM-номер", { exact: true }).fill("AB121");
+  await page
+    .getByRole("button", { name: "Сохранить и печатать этикетку" })
+    .click();
+  await expect(page.locator("#label-dialog")).toBeVisible();
+  await expect(page.locator("#label-preview")).toContainText("AB121");
+  const code = await page.locator(".card").getAttribute("data-id");
+  await expect(page.locator("#label-preview")).toContainText(code);
+  await page.reload();
+  await expect(page.locator(".card")).toHaveAttribute("data-id", code);
+});

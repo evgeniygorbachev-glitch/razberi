@@ -1,5 +1,18 @@
-import { cloud, profile, edge, useDisk, localMode } from "./cloud.js";
+import {
+  cloud,
+  profile,
+  edge,
+  useDisk,
+  localMode,
+  cloudReview,
+  refreshCatalog,
+} from "./cloud.js";
 import { readPartsTable } from "./parts-import.js";
+import {
+  reviewLabels,
+  reviewStatus,
+  priceReviewMarkup,
+} from "./price-review.js";
 import { mountAccount } from "./admin.js";
 import QRCode from "qrcode";
 import JSZip from "jszip";
@@ -21,7 +34,8 @@ const money = (n) =>
   new Intl.NumberFormat("ru-RU", {
     style: "currency",
     currency: "RUB",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(n || 0);
 let donors = [];
 let donorFilter = "";
@@ -106,7 +120,16 @@ export function mountWarehouse() {
           </div>
           <div class="catalog-filter-row">
             <label>Статус<select id="status"><option value="">Все статусы</option>${statuses.map((status) => `<option>${status}</option>`).join("")}</select></label>
-            <label>Проверка цены<select id="price-check"><option value="">Все цены</option><option value="no">Цена не проверена</option><option value="yes">Цена проверена</option></select></label>
+            <label>Статус цены<select id="price-check"><option value="">Все цены</option>${
+              cloud
+                ? Object.entries(reviewLabels)
+                    .map(
+                      ([value, label]) =>
+                        `<option value="${value}">${label}</option>`,
+                    )
+                    .join("")
+                : '<option value="no">Цена не проверена</option><option value="yes">Цена проверена</option>'
+            }</select></label>
             <label>Сортировка<select id="sort"><option value="new">Сначала новые</option><option value="name">По названию</option><option value="price">По цене</option></select></label>
           </div>
         </div>
@@ -134,16 +157,27 @@ export function mountWarehouse() {
   document.body.append($("#print-area"));
   $(".skip-link").onclick = (event) => {
     event.preventDefault();
-    const visibleTitle = [$("#account-title"), $("#account-users-title")].find(
-      (title) => title && !title.closest("[hidden]"),
-    );
+    const visibleTitle = [
+      $("#account-title"),
+      $("#account-users-title"),
+      $("#account-prices-title"),
+    ].find((title) => title && !title.closest("[hidden]"));
     (visibleTitle || $("#warehouse-main")).focus();
   };
+  let refreshReviewList = () => {};
   if (cloud) {
     $("#cloud-refresh").onclick = () => location.reload();
-    mountAccount({
+    refreshReviewList = mountAccount({
       warehouse: $("#warehouse-main"),
       trigger: $("#account-trigger"),
+      getParts: () => parts,
+      openPart: (id) => show(id),
+      refreshParts: async () => {
+        await refreshCatalog();
+        parts = await all();
+        donors = await all("donors");
+        render();
+      },
       logout: async () => {
         const { error } = await cloud.auth.signOut({ scope: "local" });
         if (error) throw error;
@@ -199,7 +233,10 @@ export function mountWarehouse() {
         (!st || p.status === st) &&
         (!donorFilter || p.donorId === donorFilter) &&
         (!$("#price-check").value ||
-          Boolean(p.priceCheckedAt) === ($("#price-check").value === "yes")) &&
+          (cloud
+            ? reviewStatus(p) === $("#price-check").value
+            : Boolean(p.priceCheckedAt) ===
+              ($("#price-check").value === "yes"))) &&
         (!q ||
           [p.name, p.id, p.oem, p.cross, p.fitment, p.donor, p.location]
             .join(" ")
@@ -219,7 +256,7 @@ export function mountWarehouse() {
       ? list
           .map(
             (p) =>
-              `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover${p.photos.length ? "" : " cover-placeholder"}">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b aria-hidden="true">▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="card-location">${p.location ? `Место: ${esc(p.location)}` : "Место не указано"}</span></div><p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p></div></button>`,
+              `<button class="card" data-id="${esc(p.id)}" aria-label="Открыть ${esc(p.name)}"><div class="cover${p.photos.length ? "" : " cover-placeholder"}">${p.photos.length ? `<img src="${url(p.photos[0].blob)}" alt="${esc(p.name)}" loading="lazy">` : '<span class="no-photo"><b aria-hidden="true">▧</b>Нет фотографии</span>'}</div><div class="card-body"><div class="card-top"><span class="muted">${esc(p.id)}</span><span class="badge ${p.status === "Продана" ? "sold" : p.status === "В резерве" ? "reserve" : ""}">${esc(p.status)}</span></div><h3>${esc(p.name)}</h3><p>${esc(p.donor || "Автомобиль не указан")}</p><p>OEM: ${esc(p.oem || "—")}</p><div class="card-bottom"><span class="price">${money(p.price)}</span><span class="card-location">${p.location ? `Место: ${esc(p.location)}` : "Место не указано"}</span></div>${cloud ? `<p class="review-state ${reviewStatus(p)}">${reviewLabels[reviewStatus(p)]}</p>${p.discountReview?.status === "pending" ? '<p class="review-state pending">Снижение на согласовании</p>' : ""}` : `<p class="price-state">${p.priceCheckedAt ? "✓ Цена проверена" : "Цена не проверена"}</p>`}</div></button>`,
           )
           .join("")
       : `<div class="empty"><h2>${parts.length ? "Ничего не найдено" : "Начните с первой детали"}</h2><p>${parts.length ? "Попробуйте другой номер или сбросьте фильтры." : "Добавьте фотографию, номер и место хранения. Всё нужное для продажи будет в одной карточке."}</p>${!parts.length ? '<button id="first">Добавить запчасть</button>' : '<button type="button" id="reset-empty">Сбросить фильтры</button>'}</div>`;
@@ -234,15 +271,16 @@ export function mountWarehouse() {
     $("#backup-date").textContent = localStorage.getItem("razberi-backup")
       ? "Последняя копия: " + localStorage.getItem("razberi-backup")
       : "";
+    refreshReviewList();
   }
-  const field = (label, name, value = "", type = "text") =>
-    `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${name === "name" ? 'required maxlength="180"' : ""} ${type === "number" ? 'min="0" max="999999999" step="0.01"' : ""}></label>`;
+  const field = (label, name, value = "", type = "text", readOnly = false) =>
+    `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${readOnly ? "readonly" : ""} ${name === "name" ? 'required maxlength="180"' : ""} ${type === "number" ? 'min="0" max="999999999" step="0.01"' : ""}></label>`;
   function edit(p) {
     active = p || null;
     photoDraft = p ? [...p.photos] : [];
     $("#detail").close();
     $("#editor").innerHTML =
-      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price ?? 0, "number")}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button><button class="primary" type="submit">Сохранить деталь</button></div></form>`;
+      `<form id="part-form"><div class="dialog-head"><h2 id="editor-title">${p ? "Редактировать деталь" : "Новая запчасть"}</h2><button type="button" data-close aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid">${field("Название *", "name", p?.name)}${field("Цена, ₽", "price", p?.price || (cloud ? "" : 0), "number", cloud && !!p && reviewStatus(p) === "approved")}${cloud && p && reviewStatus(p) === "approved" ? '<p class="hint wide">Согласованную цену можно снизить через заявку в карточке детали.</p>' : ""}<label>Донор из учёта<select name="donorId"><option value="">Без привязки</option>${donors.map((d) => `<option value="${esc(d.id)}" ${p?.donorId === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>${field("Описание автомобиля (если нет донора)", "donor", p?.donor)}${field("OEM-номер", "oem", p?.oem)}${field("Место хранения", "location", p?.location)}<label>Статус<select name="status">${statuses.map((s) => `<option ${p?.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></label><label class="wide">Применимость<textarea name="fitment" placeholder="Модель, кузов, годы, двигатель и ограничения">${esc(p?.fitment)}</textarea></label><label class="wide">Кросс-номера<textarea name="cross" placeholder="По одному номеру на строку">${esc(p?.cross)}</textarea></label>${field("Источник применимости / кроссов", "source", p?.source)}${field("Состояние и дефекты", "condition", p?.condition)}<div class="wide"><h3 class="section-title">Фотографии</h3><p class="hint">JPEG, PNG или WebP, до 15 МБ на фото. Первая фотография — главная.</p><input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Добавить фотографии"><div class="photos" id="photos-preview"></div></div><label class="wide">Описание для покупателя<textarea name="description" rows="6">${esc(p?.description)}</textarea></label><div class="wide"><button type="button" id="generate">Составить из полей карточки</button><p class="hint">Только введённые сведения. Текст можно отредактировать перед публикацией.</p></div><label class="wide">Внутренняя заметка<textarea name="note">${esc(p?.note)}</textarea></label></div></div><div class="dialog-actions"><button type="button" data-close>Отмена</button>${p ? '<button class="primary" type="submit">Сохранить деталь</button><button type="submit" id="save-print">Сохранить и печатать этикетку</button>' : '<button class="primary" type="submit" id="save-print">Сохранить и печатать этикетку</button><button type="submit">Сохранить деталь</button>'}</div></form>`;
     $("#editor")
       .querySelectorAll("[data-close]")
       .forEach((b) => (b.onclick = () => $("#editor").close()));
@@ -251,7 +289,9 @@ export function mountWarehouse() {
         const input = e.target,
           files = [...input.files];
         input.disabled = true;
-        $("#part-form [type=submit]").disabled = true;
+        $("#part-form")
+          .querySelectorAll("[type=submit]")
+          .forEach((b) => (b.disabled = true));
         try {
           for (const f of files) {
             if (
@@ -266,7 +306,9 @@ export function mountWarehouse() {
           preview();
         } finally {
           input.disabled = false;
-          $("#part-form [type=submit]").disabled = false;
+          $("#part-form")
+            .querySelectorAll("[type=submit]")
+            .forEach((b) => (b.disabled = false));
           input.value = "";
         }
       });
@@ -293,7 +335,10 @@ export function mountWarehouse() {
       e.preventDefault();
       guarded(async () => {
         const d = Object.fromEntries(new FormData(e.target)),
-          button = e.submitter;
+          button = e.submitter,
+          print = button?.id === "save-print";
+        const id =
+          p?.id || "P-" + crypto.randomUUID().slice(0, 8).toUpperCase();
         d.name = d.name.trim();
         if (!d.name) throw Error("Укажите название");
         d.price = Number(d.price);
@@ -307,13 +352,14 @@ export function mountWarehouse() {
           throw Error("Сначала отмените продажу в карточке");
         const donor = donors.find((x) => x.id === d.donorId);
         if (donor) d.donor = donor.name;
-        button.disabled = true;
+        const submitButtons = [...e.target.querySelectorAll("[type=submit]")];
+        submitButtons.forEach((b) => (b.disabled = true));
         try {
           await write([
             {
               ...d,
               sale: p?.sale || null,
-              id: p?.id || "P-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
+              id,
               createdAt: p?.createdAt || Date.now(),
               updatedAt: Date.now(),
               photos: photoDraft,
@@ -325,8 +371,9 @@ export function mountWarehouse() {
           $("#editor").close();
           render();
           notify("Деталь сохранена");
+          if (print) openLabel(parts.find((part) => part.id === id));
         } finally {
-          button.disabled = false;
+          submitButtons.forEach((b) => (b.disabled = false));
         }
       });
     };
@@ -370,12 +417,16 @@ export function mountWarehouse() {
         "Продажа",
         p.sale ? `${money(p.sale.price)} · ${p.sale.channel}` : "Не записана",
       ],
-      [
-        "Проверка цены",
-        p.priceCheckedAt
-          ? new Date(p.priceCheckedAt).toLocaleString("ru-RU")
-          : "Не проверена",
-      ],
+      ...(!cloud
+        ? [
+            [
+              "Проверка цены",
+              p.priceCheckedAt
+                ? new Date(p.priceCheckedAt).toLocaleString("ru-RU")
+                : "Не проверена",
+            ],
+          ]
+        : []),
       ["OEM", p.oem],
       ["Донор", p.donor],
       ["Место", p.location],
@@ -385,26 +436,65 @@ export function mountWarehouse() {
       ["Источник", p.source],
     ];
     $("#detail").innerHTML =
-      `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2 id="part-title">${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<div class="tools"><button id="label">Печать QR-этикетки</button><button id="print-card">Печать карточки A4</button></div><p class="hint">QR содержит складской номер. Чтобы открыть карточку, нажмите «Найти по QR» в каталоге.</p></div><div><strong class="price">${money(p.price)}</strong><p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p><dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button><button id="edit">Редактировать</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : '<button class="primary" id="sell">Продать деталь</button>'}</div>`;
-    $("#check-price").onclick = () =>
-      guarded(async () => {
-        $("#check-price").disabled = true;
-        try {
-          await write([
-            {
-              ...p,
-              priceCheckedAt: p.priceCheckedAt ? null : Date.now(),
-              updatedAt: Date.now(),
-            },
-          ]);
-          parts = await all();
-          $("#detail").close();
-          render();
-          show(p.id);
-        } finally {
-          $("#check-price").disabled = false;
-        }
-      });
+      `<div class="dialog-head"><div><span class="hint">${esc(p.id)}</span><h2 id="part-title">${esc(p.name)}</h2></div><button id="close-detail" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="detail-layout"><div>${p.photos.length ? `<img class="hero-photo" id="hero-photo" src="${url(p.photos[0].blob)}" alt="${esc(p.name)}"><div class="photos">${p.photos.map((ph, i) => `<button class="thumb" data-photo="${i}" aria-label="Посмотреть фото ${i + 1}"><img src="${url(ph.blob)}" alt="Фото ${i + 1}"></button>`).join("")}</div>` : '<div class="cover no-photo">Фотографии пока не добавлены</div>'}<div class="tools"><button id="label">Печать QR-этикетки</button><button id="print-card">Печать карточки A4</button></div><p class="hint">QR содержит складской номер. Чтобы открыть карточку, нажмите «Найти по QR» в каталоге.</p></div><div><strong class="price">${cloud && !p.price ? "Цена не указана" : money(p.price)}</strong>${cloud ? priceReviewMarkup(p, esc, money, profile.role === "admin") : `<p><button id="check-price" aria-pressed="${Boolean(p.priceCheckedAt)}">${p.priceCheckedAt ? "✓ Цена проверена — снять отметку" : "Отметить цену проверенной"}</button></p>`}<dl>${entries.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl></div></div><h3>Описание для покупателя</h3><div class="description">${esc(p.description || "Описание пока не заполнено.")}</div><button id="copy" style="margin-top:16px">Скопировать описание</button>${p.note ? `<h3>Внутренняя заметка</h3><div class="description">${esc(p.note)}</div>` : ""}</div><div class="dialog-actions"><button class="danger" id="delete">Удалить деталь</button><button id="edit">Редактировать</button>${p.sale ? '<button id="undo-sale">Отменить продажу</button>' : `<button class="primary" id="sell" ${cloud && reviewStatus(p) !== "approved" ? "disabled" : ""}>Продать деталь</button>`}</div>`;
+    if (!cloud)
+      $("#check-price").onclick = () =>
+        guarded(async () => {
+          $("#check-price").disabled = true;
+          try {
+            await write([
+              {
+                ...p,
+                priceCheckedAt: p.priceCheckedAt ? null : Date.now(),
+                updatedAt: Date.now(),
+              },
+            ]);
+            parts = await all();
+            $("#detail").close();
+            render();
+            show(p.id);
+          } finally {
+            $("#check-price").disabled = false;
+          }
+        });
+    if (cloud) {
+      const decide = async (action, fields) => {
+        await cloudReview(p.id, action, fields);
+        parts = await all();
+        $("#detail").close();
+        render();
+        show(p.id);
+      };
+      const runReview = (button, action, fields) => {
+        button.disabled = true;
+        void guarded(async () => {
+          try {
+            await decide(action, fields);
+          } finally {
+            button.disabled = false;
+          }
+        });
+      };
+      $("#detail")
+        .querySelectorAll("[data-review-action]")
+        .forEach((button) => {
+          button.onclick = () => runReview(button, button.dataset.reviewAction);
+        });
+      $("#detail")
+        .querySelectorAll("form[data-review-form]")
+        .forEach((form) => {
+          form.onsubmit = (event) => {
+            event.preventDefault();
+            const fields = new FormData(form);
+            runReview(event.submitter, form.dataset.reviewForm, {
+              reason: fields.get("reason"),
+              proposed: fields.get("proposed")
+                ? Number(fields.get("proposed"))
+                : null,
+            });
+          };
+        });
+    }
     $("#close-detail").onclick = () => $("#detail").close();
     $("#edit").onclick = () => edit(p);
     $("#sell")?.addEventListener("click", () => sell(p));
@@ -715,8 +805,12 @@ export function mountWarehouse() {
   labelDialog.id = "label-dialog";
   document.body.append(labelDialog);
   function openLabel(p) {
+    if (!p) return;
     $("#detail").close();
     labelDialog.innerHTML = `<div class="dialog-head"><h2>Печать этикеток</h2><button id="close-label" aria-label="Закрыть">✕</button></div><div class="dialog-body"><div class="form-grid"><label>Формат<select id="label-size"><option value="58">Термоэтикетка 58 × 40 мм</option><option value="100">Термоэтикетка 100 × 60 мм</option><option value="a4">Лист A4, этикетки 90 × 50 мм</option></select></label><label>Количество копий<input id="label-copies" type="number" min="1" max="100" value="1"></label></div><p class="hint">В окне печати выберите тот же размер бумаги, масштаб 100% и отключите колонтитулы. QR содержит складской номер детали.</p><div id="label-preview"></div></div><div class="dialog-actions"><button class="primary" id="print-label">Печатать</button></div>`;
+    const preferredSize = localStorage.getItem("razberi-label-size");
+    if (["58", "100", "a4"].includes(preferredSize))
+      $("#label-size").value = preferredSize;
     $("#close-label").onclick = () => labelDialog.close();
     const make = async () => {
       const qr = await QRCode.toDataURL(p.id, {
@@ -751,6 +845,7 @@ export function mountWarehouse() {
         await Promise.all(
           [...area.querySelectorAll("img")].map((i) => i.decode()),
         );
+        localStorage.setItem("razberi-label-size", size);
         labelDialog.close();
         window.print();
       });
@@ -767,8 +862,9 @@ export function mountWarehouse() {
   businessDialog.id = "business-dialog";
   document.body.append(businessDialog);
   function sell(p) {
+    if (cloud && reviewStatus(p) !== "approved") return;
     $("#detail").close();
-    businessDialog.innerHTML = `<form id="sale-form"><div class="dialog-head"><h2>Продажа детали</h2><button type="button" id="close-business" aria-label="Закрыть">✕</button></div><div class="dialog-body"><p>${esc(p.name)} · ${esc(p.id)}</p><div class="form-grid">${field("Фактическая цена продажи, ₽", "salePrice", p.price, "number")}<label>Канал продажи<select name="channel"><option>Авито</option><option>Дром</option><option>На складе</option><option>Телефон</option><option>Сайт</option><option>Другой</option></select></label></div><p class="hint">Эта сумма войдёт в выручку донора. Деталь получит статус «Продана».</p></div><div class="dialog-actions"><button class="primary" type="submit">Подтвердить продажу</button></div></form>`;
+    businessDialog.innerHTML = `<form id="sale-form"><div class="dialog-head"><h2>Продажа детали</h2><button type="button" id="close-business" aria-label="Закрыть">✕</button></div><div class="dialog-body"><p>${esc(p.name)} · ${esc(p.id)}</p><div class="form-grid">${field("Фактическая цена продажи, ₽", "salePrice", p.price, "number")}<label>Канал продажи<select name="channel"><option>Авито</option><option>Дром</option><option>На складе</option><option>Телефон</option><option>Сайт</option><option>Другой</option></select></label></div><p class="hint">Эта сумма войдёт в выручку донора. Деталь получит статус «Продана». ${cloud ? "Для продажи дешевле согласованной цены сначала согласуйте снижение." : ""}</p></div><div class="dialog-actions"><button class="primary" type="submit">Подтвердить продажу</button></div></form>`;
     $("#close-business").onclick = () => businessDialog.close();
     $("#sale-form").onsubmit = (e) => {
       e.preventDefault();
@@ -778,6 +874,10 @@ export function mountWarehouse() {
           channel = form.get("channel");
         if (!form.get("salePrice") || !Number.isFinite(price) || price < 0)
           throw Error("Укажите неотрицательную цену продажи");
+        if (cloud && price < p.price)
+          throw Error(
+            "Для продажи дешевле согласованной цены сначала согласуйте снижение.",
+          );
         e.submitter.disabled = true;
         try {
           await write([

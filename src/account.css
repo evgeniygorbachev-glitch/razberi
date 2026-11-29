@@ -479,3 +479,45 @@
     display: none;
   }
 }
+
+.account-security {
+  margin-top: 16px;
+}
+.account-security button {
+  margin-top: 10px;
+}
+.account-user-actions button {
+  margin: 2px 0 2px 5px;
+}
+.review-filter {
+  max-width: 250px;
+}
+#review-feedback {
+  color: var(--muted);
+  margin: 12px 0;
+}
+.review-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.review-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.review-list p {
+  margin-bottom: 0;
+}
+@media (max-width: 560px) {
+  .review-list li {
+    grid-template-columns: 1fr auto;
+  }
+  .review-list li > div {
+    grid-column: 1 / -1;
+  }
+}

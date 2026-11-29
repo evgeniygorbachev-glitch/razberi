@@ -51,6 +51,19 @@ Deno.serve(async (request) => {
       return json({ ok: true });
     }
 
+    if (action === "reset-password" && request.method === "POST") {
+      if (profile.role !== "admin") return json({ error: "Требуются права администратора" }, 403);
+      const { userId, password } = await request.json();
+      if (typeof userId !== "string" || !filename.test(userId) || userId === user.id ||
+          typeof password !== "string" || password.length < 8 || new TextEncoder().encode(password).length > 72)
+        return json({ error: "Проверьте пользователя и длину пароля" }, 400);
+      const { data: target, error: targetError } = await privileged.from("warehouse_users").select("id").eq("id", userId).maybeSingle();
+      if (targetError || !target) return json({ error: "Пользователь склада не найден" }, 404);
+      const { error } = await privileged.auth.admin.updateUserById(userId, { password });
+      if (error) return json({ error: "Не удалось сменить пароль. Проверьте требования к новому паролю." }, 400);
+      return json({ ok: true });
+    }
+
     const key = url.searchParams.get("key") ?? "";
     const backup = action === "backup";
     if (action !== "photo" && !backup) return json({ error: "Неизвестное действие" }, 404);

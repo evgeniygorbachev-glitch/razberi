@@ -156,9 +156,7 @@ async function apply(operation, target, payload, expected) {
 export async function cloudWrite(items, store) {
   const expected = revision;
   await apply("put", store, await serialize(items, store), expected);
-  const changes = new Map(records[store].map((item) => [item.id, item]));
-  for (const item of items) changes.set(item.id, item);
-  records[store] = [...changes.values()];
+  await refreshCatalog();
 }
 
 export async function cloudRemove(id) {
@@ -177,5 +175,10 @@ export async function cloudRestore(parts, donors) {
     },
     expected,
   );
-  records = { parts, donors };
+  await refreshCatalog();
+}
+
+export async function cloudReview(id, action, fields = {}) {
+  await apply("review", "parts", { id, action, ...fields }, revision);
+  await refreshCatalog();
 }

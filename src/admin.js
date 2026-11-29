@@ -1,4 +1,5 @@
-import { edge, profile, rpc } from "./cloud.js";
+import { cloud, edge, profile, rpc } from "./cloud.js";
+import { mountPriceInbox } from "./price-review.js";
 import "./account.css";
 
 const roles = { admin: "Администратор", staff: "Сотрудник" };
@@ -18,7 +19,14 @@ const icons = {
 const icon = (name) =>
   `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
 
-export function mountAccount({ warehouse, trigger, logout }) {
+export function mountAccount({
+  warehouse,
+  trigger,
+  logout,
+  getParts,
+  openPart,
+  refreshParts,
+}) {
   const isAdmin = profile.role === "admin";
   const panel = document.createElement("main");
   panel.id = "account";
@@ -30,6 +38,7 @@ export function mountAccount({ warehouse, trigger, logout }) {
       <nav aria-label="Разделы кабинета">
         <a href="#account" id="account-profile-link">${icon("profile")} Профиль</a>
         ${isAdmin ? `<a href="#account/users" id="account-users-link">${icon("users")} Пользователи</a>` : ""}
+        <a href="#account/prices" id="account-prices-link">${icon("shield")} ${isAdmin ? "Согласование цен" : "Мои заявки"}</a>
         <a href="#" id="account-back">${icon("warehouse")} К складу</a>
       </nav>
       <div class="account-sidebar-bottom">
@@ -49,7 +58,11 @@ export function mountAccount({ warehouse, trigger, logout }) {
           ${icon("shield")}<div><h2>Права на складе</h2><p>${isAdmin ? "Вы можете вести склад, управлять пользователями, назначать роли и восстанавливать базу из резервной копии." : "Вы можете работать с карточками запчастей, остатками, ценами и продажами."}</p>
           ${isAdmin ? '<a href="#account/users">Открыть список пользователей</a>' : ""}</div>
         </section>
+        <section class="account-permissions account-security">
+          ${icon("shield")}<div><h2>Безопасность</h2><button type="button" id="change-password">Сменить пароль</button></div>
+        </section>
       </section>
+      <section id="account-prices" aria-labelledby="account-prices-title" hidden></section>
       ${isAdmin ? usersMarkup() : ""}
       <p id="account-feedback" role="status"></p>
     </div>`;
@@ -71,12 +84,24 @@ export function mountAccount({ warehouse, trigger, logout }) {
       button.disabled = false;
     }
   };
+  panel.querySelector("#change-password").onclick = () =>
+    showPasswordDialog(feedback);
   const users = isAdmin ? setupUsers(panel) : null;
+  const pricePanel = panel.querySelector("#account-prices");
+  const renderPrices = mountPriceInbox(pricePanel, {
+    isAdmin,
+    currentId: profile.id,
+    getParts,
+    openPart,
+    refreshParts,
+  });
 
   function renderRoute() {
     const wasOpen = !panel.hidden;
     const usersRequested = location.hash === "#account/users";
-    const accountOpen = location.hash === "#account" || usersRequested;
+    const pricesRequested = location.hash === "#account/prices";
+    const accountOpen =
+      location.hash === "#account" || usersRequested || pricesRequested;
     const showUsers = accountOpen && usersRequested && isAdmin;
     warehouse.hidden = accountOpen;
     panel.hidden = !accountOpen;
@@ -85,15 +110,26 @@ export function mountAccount({ warehouse, trigger, logout }) {
       if (wasOpen) trigger.focus({ preventScroll: true });
       return;
     }
-    panel.querySelector("#account-profile").hidden = showUsers;
-    setCurrent(panel.querySelector("#account-profile-link"), !showUsers);
+    panel.querySelector("#account-profile").hidden =
+      showUsers || pricesRequested;
+    pricePanel.hidden = !pricesRequested;
+    setCurrent(
+      panel.querySelector("#account-profile-link"),
+      !showUsers && !pricesRequested,
+    );
+    setCurrent(panel.querySelector("#account-prices-link"), pricesRequested);
+    if (pricesRequested) renderPrices();
     if (isAdmin) {
       panel.querySelector("#account-users").hidden = !showUsers;
       setCurrent(panel.querySelector("#account-users-link"), showUsers);
       if (showUsers) void users.load();
     }
     const title = panel.querySelector(
-      showUsers ? "#account-users-title" : "#account-title",
+      showUsers
+        ? "#account-users-title"
+        : pricesRequested
+          ? "#account-prices-title"
+          : "#account-title",
     );
     title.focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -104,6 +140,9 @@ export function mountAccount({ warehouse, trigger, logout }) {
   });
   window.addEventListener("hashchange", renderRoute);
   renderRoute();
+  return () => {
+    if (!panel.hidden && !pricePanel.hidden) renderPrices();
+  };
 }
 
 function setCurrent(link, current) {
@@ -186,7 +225,13 @@ function setupUsers(panel) {
       button.textContent = "Настроить";
       button.setAttribute("aria-label", "Настроить " + user.username);
       button.onclick = () => showUserDialog(user);
-      row.lastElementChild.append(button);
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.textContent = "Сбросить пароль";
+      reset.setAttribute("aria-label", "Сбросить пароль для " + user.username);
+      reset.onclick = () => showPasswordDialog(feedback, user);
+      row.lastElementChild.classList.add("account-user-actions");
+      row.lastElementChild.append(button, reset);
     }
     return row;
   }
@@ -287,4 +332,91 @@ function setupUsers(panel) {
   retry.onclick = load;
   panel.querySelector("#account-add-user").onclick = () => showUserDialog();
   return { load };
+}
+
+function showPasswordDialog(feedback, user) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "account-user-dialog";
+  dialog.setAttribute("aria-labelledby", "account-password-title");
+  dialog.innerHTML = `<form>
+    <div class="dialog-head"><h2 id="account-password-title">${user ? "Сброс пароля" : "Сменить пароль"}</h2><button type="button" aria-label="Закрыть">×</button></div>
+    <div class="dialog-body">
+      ${user ? '<p class="account-edit-name"></p><p class="hint">Задайте новый пароль и передайте его сотруднику лично. Сотрудник сможет сменить пароль в своём профиле.</p>' : '<label>Текущий пароль<input type="password" name="current" autocomplete="current-password" required></label>'}
+      <label>Новый пароль<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+      <label>Повторите пароль<input type="password" name="repeat" autocomplete="new-password" required></label>
+      <p class="account-dialog-error" role="alert"></p>
+    </div><div class="dialog-actions"><button type="button">Отмена</button><button class="primary">${user ? "Сбросить пароль" : "Сохранить пароль"}</button></div></form>`;
+  document.body.append(dialog);
+  const form = dialog.querySelector("form");
+  const errorBox = dialog.querySelector("[role=alert]");
+  if (user)
+    dialog.querySelector(".account-edit-name").textContent = user.username;
+  let busy = false;
+  dialog.querySelectorAll("[type=button]").forEach((button) => {
+    button.onclick = () => {
+      if (!busy) dialog.close();
+    };
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (busy) event.preventDefault();
+  });
+  dialog.addEventListener(
+    "close",
+    () => {
+      form.reset();
+      dialog.remove();
+    },
+    { once: true },
+  );
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const password = fields.get("password");
+    if (password !== fields.get("repeat")) {
+      errorBox.textContent = "Пароли не совпадают.";
+      form.elements.repeat.focus();
+      return;
+    }
+    if (new TextEncoder().encode(password).length > 72) {
+      errorBox.textContent = "Пароль слишком длинный.";
+      form.elements.password.focus();
+      return;
+    }
+    errorBox.textContent = "";
+    busy = true;
+    for (const control of form.elements) control.disabled = true;
+    try {
+      if (user) {
+        await edge("reset-password", {
+          body: JSON.stringify({ userId: user.id, password }),
+        });
+      } else {
+        const { error } = await cloud.auth.updateUser({
+          password,
+          current_password: fields.get("current"),
+        });
+        if (error) {
+          const messages = {
+            invalid_credentials: "Текущий пароль не подходит.",
+            same_password: "Выберите пароль, который отличается от текущего.",
+            weak_password: "Новый пароль не соответствует требованиям.",
+          };
+          throw Error(
+            messages[error.code] ||
+              "Не удалось сменить пароль. Проверьте текущий пароль и попробуйте ещё раз.",
+          );
+        }
+      }
+      dialog.close();
+      feedback.textContent = user
+        ? "Пароль сотрудника обновлён."
+        : "Пароль обновлён.";
+    } catch (error) {
+      errorBox.textContent = error.message;
+    } finally {
+      busy = false;
+      for (const control of form.elements) control.disabled = false;
+    }
+  };
+  dialog.showModal();
 }
