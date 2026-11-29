@@ -41,7 +41,7 @@ self.addEventListener("fetch", event => {
   if (url.origin !== entry.origin) return;
   if (request.mode === "navigate" &&
       (url.pathname === entry.pathname || url.pathname === new URL(".", entry).pathname)) {
-    event.respondWith(fetch(request).catch(async () =>
+    event.respondWith(fetch(request, { cache: "no-cache" }).catch(async () =>
       (await (await caches.open(cacheName)).match(entry.href)) || Response.error()
     ));
   } else if (files.has(url.href)) {

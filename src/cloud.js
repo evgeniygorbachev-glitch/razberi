@@ -26,7 +26,8 @@ export function emailFor(login) {
 export async function rpc(name, params) {
   const { data, error } = await cloud.rpc(name, params);
   if (error) {
-    if (error.code === "42501") throw Error("Доступ к общему складу закрыт.");
+    if (error.code === "42501")
+      throw new WarehouseAccessError("Доступ к общему складу закрыт.");
     throw Error(error.message);
   }
   return data;
@@ -59,9 +60,14 @@ export async function edge(
   return result;
 }
 
+export class WarehouseAccessError extends Error {}
+
 export async function enter() {
   profile = await rpc("warehouse_profile");
-  if (!profile) throw Error("У этой учётной записи нет доступа к складу.");
+  if (!profile)
+    throw new WarehouseAccessError(
+      "У этой учётной записи нет доступа к складу. Обратитесь к администратору.",
+    );
 }
 
 async function getPhoto(photo) {
