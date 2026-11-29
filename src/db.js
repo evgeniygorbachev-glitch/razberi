@@ -26,8 +26,13 @@ export async function all(store = "parts") {
     r.onerror = () => reject(r.error);
   });
 }
-export async function write(parts, replace = false, store = "parts") {
-  if (cloud) return cloudWrite(parts, store);
+export async function write(
+  parts,
+  replace = false,
+  store = "parts",
+  onPhotosUploaded,
+) {
+  if (cloud) return cloudWrite(parts, store, onPhotosUploaded);
   const db = await ready;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, "readwrite"),

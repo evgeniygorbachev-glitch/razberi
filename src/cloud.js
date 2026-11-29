@@ -192,16 +192,28 @@ export async function cloudAll(store) {
   return records[store];
 }
 
-async function serialize(items, store) {
-  const rows = await Promise.all(
-    items.map(async (item) => [
-      item.id,
-      store === "parts"
-        ? { ...item, photos: await Promise.all(item.photos.map(putPhoto)) }
-        : item,
-    ]),
-  );
-  return Object.fromEntries(rows);
+async function serialize(items, store, onPhotosUploaded) {
+  if (store !== "parts")
+    return Object.fromEntries(items.map((item) => [item.id, item]));
+
+  const rows = Object.create(null);
+  const total = items.reduce((count, item) => count + item.photos.length, 0);
+  let completed = 0;
+  for (const item of items) {
+    const photos = [];
+    for (const photo of item.photos) {
+      try {
+        photos.push(await putPhoto(photo));
+      } catch (error) {
+        throw Error(
+          `Фото ${completed + 1} из ${total}: ${error.message} После повтора уже загруженные фото будут использованы снова.`,
+        );
+      }
+      onPhotosUploaded?.(++completed, total);
+    }
+    rows[item.id] = { ...item, photos };
+  }
+  return rows;
 }
 
 async function apply(operation, target, payload, expected) {
@@ -231,9 +243,10 @@ async function writeRows(operation, target, payload, expected) {
   revision = saved.revision;
 }
 
-export async function cloudWrite(items, store) {
+export async function cloudWrite(items, store, onPhotosUploaded) {
   const expected = revision;
-  await writeRows("put", store, await serialize(items, store), expected);
+  const payload = await serialize(items, store, onPhotosUploaded);
+  await writeRows("put", store, payload, expected);
 }
 
 export async function cloudRemove(id) {

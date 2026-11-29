@@ -31,6 +31,33 @@ const $ = (s) => document.querySelector(s),
           "'": "&#39;",
         })[c],
     );
+async function preparePhoto(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (!cloud || file.size <= 1.5 * 1024 * 1024) return file;
+    const size = Math.min(1, 2560 / longest);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * size));
+    canvas.height = Math.max(1, Math.round(bitmap.height * size));
+    try {
+      const context = canvas.getContext("2d");
+      if (!context) return file;
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const optimized = await new Promise((resolve) =>
+        canvas.toBlob(resolve, file.type, 0.86),
+      );
+      return optimized?.type === file.type && optimized.size < file.size
+        ? optimized
+        : file;
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  } finally {
+    bitmap.close();
+  }
+}
+
 const money = (n) =>
   new Intl.NumberFormat("ru-RU", {
     style: "currency",
@@ -355,17 +382,15 @@ export function mountWarehouse() {
       input.disabled = true;
       buttons.forEach((button) => (button.disabled = true));
       saveError.textContent = "";
-      saveStatus.textContent = "Подготавливаем фотографии…";
       try {
-        for (const file of input.files) {
+        for (const [index, file] of [...input.files].entries()) {
+          saveStatus.textContent = `Подготавливаем фото ${index + 1} из ${input.files.length}…`;
           if (
             !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
             file.size > 15 * 1024 * 1024
           )
             throw Error("Нужны JPEG, PNG или WebP размером до 15 МБ.");
-          const bitmap = await createImageBitmap(file);
-          bitmap.close();
-          photos.push({ name: file.name, blob: file });
+          photos.push({ name: file.name, blob: await preparePhoto(file) });
         }
         if (form.isConnected && editor.open) {
           photoDraft.push(...photos);
@@ -435,20 +460,30 @@ export function mountWarehouse() {
         if (donor) fields.donor = donor.name;
         saveStatus.textContent =
           cloud && photoDraft.length
-            ? "Сохраняем карточку и фотографии в общем складе…"
+            ? `Загружаем фото (0 из ${photoDraft.length})…`
             : "Сохраняем карточку…";
-        await write([
-          {
-            ...fields,
-            sale: p?.sale || null,
-            id,
-            createdAt,
-            updatedAt: Date.now(),
-            photos: photoDraft,
-            priceCheckedAt:
-              p?.price === fields.price ? p.priceCheckedAt || null : null,
+        await write(
+          [
+            {
+              ...fields,
+              sale: p?.sale || null,
+              id,
+              createdAt,
+              updatedAt: Date.now(),
+              photos: [...photoDraft],
+              priceCheckedAt:
+                p?.price === fields.price ? p.priceCheckedAt || null : null,
+            },
+          ],
+          false,
+          "parts",
+          (completed, total) => {
+            saveStatus.textContent =
+              completed === total
+                ? "Сохраняем карточку…"
+                : `Загружаем фото (${completed} из ${total})…`;
           },
-        ]);
+        );
         parts = await all();
         editor.close();
         render();
