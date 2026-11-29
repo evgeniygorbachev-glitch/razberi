@@ -14,6 +14,7 @@ import {
   priceReviewMarkup,
 } from "./price-review.js";
 import { mountAccount } from "./admin.js";
+import { openAvito } from "./avito.js";
 import QRCode from "qrcode";
 import JSZip from "jszip";
 import { all, write, remove, restoreCatalog, addParts } from "./db.js";
@@ -117,6 +118,7 @@ export function mountWarehouse() {
               <input type="search" class="search" id="search" placeholder="Название, OEM, кросс или полка">
             </label>
             <button type="button" id="scan-qr">Найти по QR</button>
+            ${cloud ? '<button type="button" id="avito">Авито</button>' : ""}
           </div>
           <div class="catalog-filter-row">
             <label>Статус<select id="status"><option value="">Все статусы</option>${statuses.map((status) => `<option>${status}</option>`).join("")}</select></label>
@@ -167,6 +169,12 @@ export function mountWarehouse() {
   let refreshReviewList = () => {};
   if (cloud) {
     $("#cloud-refresh").onclick = () => location.reload();
+    $("#avito").onclick = () =>
+      openAvito({
+        parts,
+        userId: profile.id,
+        isAdmin: profile.role === "admin",
+      });
     refreshReviewList = mountAccount({
       warehouse: $("#warehouse-main"),
       trigger: $("#account-trigger"),
