@@ -70,6 +70,43 @@ export async function enter() {
     );
 }
 
+export async function changeOwnPassword(currentPassword, password) {
+  const { data, error: userError } = await cloud.auth.getUser();
+  const account = data?.user;
+  if (userError || account?.id !== profile.id || !account.email)
+    throw Error("Войдите в склад заново, чтобы сменить пароль.");
+
+  // A fresh password sign-in also satisfies Supabase's secure password change
+  // requirement for older sessions, including accounts without a real mailbox.
+  const { data: signIn, error: signInError } =
+    await cloud.auth.signInWithPassword({
+      email: account.email,
+      password: currentPassword,
+    });
+  if (signInError?.code === "invalid_credentials")
+    throw Error("Текущий пароль не подходит.");
+  if (signInError?.status === 429)
+    throw Error("Слишком много попыток. Попробуйте чуть позже.");
+  if (signInError || signIn?.user?.id !== account.id || !signIn.session)
+    throw Error("Не удалось подтвердить вход. Попробуйте ещё раз.");
+
+  const { error } = await cloud.auth.updateUser({
+    password,
+    current_password: currentPassword,
+  });
+  if (!error) return;
+  const messages = {
+    current_password_mismatch: "Текущий пароль не подходит.",
+    same_password: "Выберите пароль, который отличается от текущего.",
+    weak_password: "Новый пароль не соответствует требованиям.",
+    insufficient_aal:
+      "Для смены пароля требуется дополнительное подтверждение входа.",
+  };
+  throw Error(
+    messages[error.code] || "Не удалось сменить пароль. Попробуйте ещё раз.",
+  );
+}
+
 async function getPhoto(photo) {
   let blob = objectIds.get(photo.id);
   if (!blob) {

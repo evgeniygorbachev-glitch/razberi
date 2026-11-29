@@ -1,4 +1,4 @@
-import { cloud, edge, profile, rpc } from "./cloud.js";
+import { changeOwnPassword, edge, profile, rpc } from "./cloud.js";
 import { mountPriceInbox } from "./price-review.js";
 import "./account.css";
 
@@ -391,21 +391,7 @@ function showPasswordDialog(feedback, user) {
           body: JSON.stringify({ userId: user.id, password }),
         });
       } else {
-        const { error } = await cloud.auth.updateUser({
-          password,
-          current_password: fields.get("current"),
-        });
-        if (error) {
-          const messages = {
-            invalid_credentials: "Текущий пароль не подходит.",
-            same_password: "Выберите пароль, который отличается от текущего.",
-            weak_password: "Новый пароль не соответствует требованиям.",
-          };
-          throw Error(
-            messages[error.code] ||
-              "Не удалось сменить пароль. Проверьте текущий пароль и попробуйте ещё раз.",
-          );
-        }
+        await changeOwnPassword(fields.get("current"), password);
       }
       dialog.close();
       feedback.textContent = user
