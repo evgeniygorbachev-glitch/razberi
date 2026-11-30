@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, isAuthSessionMissingError } from "@supabase/supabase-js";
 
 const {
   VITE_SUPABASE_URL: url,
@@ -52,9 +52,44 @@ export function emailFor(login) {
     : identifier + "@razberi.example.com";
 }
 
+const expiredSessionCodes = new Set([
+  "bad_jwt",
+  "session_not_found",
+  "session_expired",
+  "refresh_token_not_found",
+  "refresh_token_already_used",
+  "user_not_found",
+]);
+
+export class WarehouseSessionExpired extends Error {
+  constructor() {
+    super("Сессия истекла. Войдите в общий склад заново.");
+  }
+}
+
+export async function warehouseSession({ refresh = false } = {}) {
+  const { data, error } = refresh
+    ? await cloud.auth.refreshSession()
+    : await cloud.auth.getSession();
+  if (isAuthSessionMissingError(error) || expiredSessionCodes.has(error?.code))
+    throw new WarehouseSessionExpired();
+  if (error)
+    throw Error("Не удалось проверить вход. Проверьте подключение и повторите попытку.");
+  return data.session;
+}
+
+async function requireWarehouseSession() {
+  const session = await warehouseSession();
+  if (!session) throw new WarehouseSessionExpired();
+  return session;
+}
+
 export async function rpc(name, params) {
+  await requireWarehouseSession();
   const { data, error } = await cloud.rpc(name, params);
   if (error) {
+    if (error.code === "PGRST301" || error.code === "PGRST303")
+      throw new WarehouseSessionExpired();
     if (error.code === "42501")
       throw new WarehouseAccessError("Доступ к общему складу закрыт.");
     throw Error(error.message);
@@ -66,10 +101,7 @@ export async function edge(
   action,
   { method = "POST", body, id, type = "application/json" } = {},
 ) {
-  const {
-    data: { session },
-  } = await cloud.auth.getSession();
-  if (!session) throw Error("Войдите в склад заново.");
+  const session = await requireWarehouseSession();
   const endpoint = new URL(url + "/functions/v1/warehouse");
   endpoint.searchParams.set("action", action);
   if (id) endpoint.searchParams.set("key", id);
@@ -82,6 +114,7 @@ export async function edge(
       "Content-Type": type,
     },
   });
+  if (result.status === 401) throw new WarehouseSessionExpired();
   if (!result.ok) {
     const failure = await result.json().catch(() => ({}));
     throw Error(failure.error || "Облачная операция не завершилась.");

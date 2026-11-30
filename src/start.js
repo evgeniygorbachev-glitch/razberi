@@ -8,6 +8,8 @@ import {
   localMode,
   refreshCatalog,
   WarehouseAccessError,
+  warehouseSession,
+  WarehouseSessionExpired,
 } from "./cloud.js";
 
 const root = document.querySelector("#app");
@@ -30,45 +32,64 @@ async function start() {
     mountWarehouse();
     return;
   }
-  if (!navigator.onLine) {
-    login(
-      "Для входа в общий склад нужен интернет. Локальную базу можно открыть по ссылке ниже.",
-    );
-    return;
-  }
-  const {
-    data: { session },
-  } = await cloud.auth.getSession();
-  if (session) await openCloudWarehouse();
-  else login();
+  await openCloudWarehouse();
+}
+
+async function loadCloudWarehouse() {
+  await enter();
+  await refreshCatalog();
 }
 
 async function openCloudWarehouse() {
   root.innerHTML =
     '<main class="login"><h1>Разбери</h1><p role="status">Открываем общий склад…</p></main>';
   try {
-    await enter();
-    await refreshCatalog();
+    if (!navigator.onLine) {
+      retryConnection("Для входа в общий склад подключитесь к интернету.");
+      return;
+    }
+    if (!(await warehouseSession())) {
+      login();
+      return;
+    }
+    try {
+      await loadCloudWarehouse();
+    } catch (error) {
+      if (!(error instanceof WarehouseSessionExpired)) throw error;
+      if (!(await warehouseSession({ refresh: true }))) throw error;
+      await loadCloudWarehouse();
+    }
     mountWarehouse();
   } catch (error) {
-    const message =
+    if (error instanceof WarehouseSessionExpired) {
+      login(error.message);
+      return;
+    }
+    retryConnection(
       error instanceof WarehouseAccessError
         ? error.message
-        : "Не удалось загрузить склад. Проверьте интернет и попробуйте ещё раз.";
-    root.innerHTML = `<main class="login"><h1>Разбери</h1><p role="alert"></p>
-      <div class="tools"><button id="retry-warehouse" class="primary">Повторить</button>
-      <button id="switch-account">Войти под другой учётной записью</button></div>${localLink}</main>`;
-    const alert = root.querySelector("[role=alert]");
-    alert.textContent = message;
-    root.querySelector("#retry-warehouse").onclick = () =>
-      void openCloudWarehouse();
-    root.querySelector("#switch-account").onclick = async () => {
-      const { error } = await cloud.auth.signOut({ scope: "local" });
-      if (error)
-        alert.textContent = "Не удалось завершить вход. Попробуйте ещё раз.";
-      else login();
-    };
+        : "Не удалось подключиться к общему складу. Проверьте интернет и повторите попытку.",
+    );
   }
+}
+
+function retryConnection(message) {
+  root.innerHTML = `<main class="login"><h1>Разбери</h1><p role="alert"></p>
+    <div class="tools"><button id="retry-warehouse" class="primary">Повторить подключение</button>
+    <button id="switch-account">Войти под другой учётной записью</button></div>${localLink}</main>`;
+  const alert = root.querySelector("[role=alert]");
+  alert.textContent = message;
+  root.querySelector("#retry-warehouse").onclick = () =>
+    void openCloudWarehouse();
+  root.querySelector("#switch-account").onclick = async () => {
+    try {
+      const { error } = await cloud.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      login();
+    } catch {
+      alert.textContent = "Не удалось завершить вход. Попробуйте ещё раз.";
+    }
+  };
 }
 
 function login(message = "") {
@@ -96,8 +117,12 @@ function login(message = "") {
       });
       if (error?.code === "email_not_confirmed")
         throw Error("Почта ещё не подтверждена в Supabase.");
-      if (error)
+      if (error?.code === "invalid_credentials")
         throw Error("Не удалось войти. Проверьте логин или email и пароль.");
+      if (error?.status === 429)
+        throw Error("Слишком много попыток входа. Попробуйте чуть позже.");
+      if (error)
+        throw Error("Не удалось войти. Попробуйте ещё раз через минуту.");
       form.reset();
       await openCloudWarehouse();
     } catch (error) {
