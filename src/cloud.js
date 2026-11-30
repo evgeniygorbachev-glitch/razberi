@@ -17,7 +17,7 @@ export let profile;
 let revision;
 let records;
 const uploaded = new WeakMap();
-const objectIds = new Map();
+const photoDownloads = new Map();
 
 async function warehouseFetch(input, options = {}) {
   const address = input instanceof Request ? input.url : String(input);
@@ -169,26 +169,34 @@ export async function changeOwnPassword(currentPassword, password) {
   );
 }
 
-async function getPhoto(photo) {
-  let blob = objectIds.get(photo.id);
-  if (!blob) {
-    if (photo.provider === "yandex") {
-      const response = await edge("photo", { method: "GET", id: photo.id });
-      blob = new Blob([await response.arrayBuffer()], { type: photo.type });
-    } else {
-      const { data, error } = await cloud.storage
-        .from("warehouse")
-        .download(photo.id);
-      if (error) throw Error(error.message);
-      blob = data;
-    }
-    objectIds.set(photo.id, blob);
-    uploaded.set(blob, photo);
+async function downloadPhoto(photo) {
+  if (photo.provider === "yandex") {
+    const response = await edge("photo", { method: "GET", id: photo.id });
+    return new Blob([await response.arrayBuffer()], { type: photo.type });
   }
-  return { name: photo.name, blob };
+  const { data, error } = await cloud.storage
+    .from("warehouse")
+    .download(photo.id);
+  if (error) throw Error(error.message);
+  return data;
+}
+
+const photoKey = (photo) => `${photo.provider || "supabase"}:${photo.id}`;
+
+export function photoBlob(photo) {
+  if (photo.blob) return Promise.resolve(photo.blob);
+  const key = photoKey(photo);
+  if (!photoDownloads.has(key)) {
+    photoDownloads.set(key, downloadPhoto(photo).catch((error) => {
+      photoDownloads.delete(key);
+      throw error;
+    }));
+  }
+  return photoDownloads.get(key);
 }
 
 async function putPhoto(photo) {
+  if (photo.id && !photo.blob) return photo;
   const existing = uploaded.get(photo.blob);
   if (existing) return existing;
   const descriptor = {
@@ -210,19 +218,14 @@ async function putPhoto(photo) {
     if (error) throw Error(error.message);
   }
   uploaded.set(photo.blob, descriptor);
-  objectIds.set(descriptor.id, photo.blob);
+  photoDownloads.set(photoKey(descriptor), Promise.resolve(photo.blob));
   return descriptor;
-}
-
-async function hydratePart(part) {
-  return { ...part, photos: await Promise.all(part.photos.map(getPhoto)) };
 }
 
 export async function refreshCatalog() {
   const state = await rpc("warehouse_read");
-  const parts = await Promise.all(Object.values(state.parts).map(hydratePart));
   if (state.revision < revision) return;
-  records = { parts, donors: Object.values(state.donors) };
+  records = { parts: Object.values(state.parts), donors: Object.values(state.donors) };
   revision = state.revision;
 }
 
@@ -271,13 +274,9 @@ async function writeRows(operation, target, payload, expected) {
     payload,
     expected,
   });
-  const rows =
-    target === "parts"
-      ? await Promise.all(saved.rows.map(hydratePart))
-      : saved.rows;
   if (saved.revision < revision) return;
   const updated = new Map(records[target].map((row) => [row.id, row]));
-  for (const row of rows) updated.set(row.id, row);
+  for (const row of saved.rows) updated.set(row.id, row);
   records[target] = [...updated.values()];
   revision = saved.revision;
 }
